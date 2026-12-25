@@ -20,7 +20,6 @@ import com.eurekatv.app.EurekaTvApp
 import com.eurekatv.app.capture.ScreenCapturePermissionActivity
 import com.eurekatv.app.data.ServiceStateStore
 import com.eurekatv.app.data.SettingsRepository
-import com.eurekatv.app.detection.TvAccessibilityService
 import com.eurekatv.app.detection.TvMediaNotificationListener
 import com.eurekatv.app.model.AppSettings
 import com.eurekatv.app.service.OverlayInsightService
@@ -32,7 +31,6 @@ class MainActivity : ComponentActivity() {
 
     private var overlayGranted by mutableStateOf(false)
     private var notificationAccessGranted by mutableStateOf(false)
-    private var accessibilityGranted by mutableStateOf(false)
     private var bannerNotice by mutableStateOf<String?>(null)
 
     private val requestNotificationPermission =
@@ -56,7 +54,6 @@ class MainActivity : ComponentActivity() {
                 val permissions = PermissionSnapshot(
                     overlayGranted = overlayGranted,
                     notificationAccessGranted = notificationAccessGranted,
-                    accessibilityGranted = accessibilityGranted,
                     visualCaptureArmed = liveState.isVisualCaptureArmed
                 )
 
@@ -79,7 +76,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestOverlayPermission = { openOverlaySettings() },
                     onRequestNotificationAccess = { openNotificationListenerSettings() },
-                    onRequestAccessibilityAccess = { openAccessibilitySettings() },
                     onArmVisualCapture = {
                         if (!Settings.canDrawOverlays(this)) {
                             bannerNotice = "Grant 'Display over other apps' first before arming Visual Capture."
@@ -126,6 +122,12 @@ class MainActivity : ComponentActivity() {
                     onToggleAutoPopup = { enabled ->
                         lifecycleScope.launch { settingsRepository.setAutoPopup(enabled) }
                     },
+                    onToggleShowOnPause = { enabled ->
+                        lifecycleScope.launch { settingsRepository.setShowInsightOnPause(enabled) }
+                    },
+                    onSelectPeriodicInterval = { interval ->
+                        lifecycleScope.launch { settingsRepository.setPeriodicInterval(interval) }
+                    },
                     onToggleVisualCapture = { enabled ->
                         lifecycleScope.launch { settingsRepository.setVisualCapture(enabled) }
                     },
@@ -137,9 +139,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onSelectDuration = { sec ->
                         lifecycleScope.launch { settingsRepository.setDisplayDurationSec(sec) }
-                    },
-                    onSelectShortcut = { shortcut ->
-                        lifecycleScope.launch { settingsRepository.setRemoteShortcut(shortcut) }
                     },
                     onToggleBootStart = { enabled ->
                         lifecycleScope.launch { settingsRepository.setAutoStartOnBoot(enabled) }
@@ -172,9 +171,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshPermissions() {
         overlayGranted = Settings.canDrawOverlays(this)
         notificationAccessGranted = TvMediaNotificationListener.isEnabled(this)
-        accessibilityGranted = TvAccessibilityService.isEnabled(this)
         ServiceStateStore.setNotificationListenerConnected(notificationAccessGranted)
-        ServiceStateStore.setAccessibilityServiceConnected(accessibilityGranted)
     }
 
     private fun maybeRequestPostNotificationsPermission() {
@@ -207,15 +204,7 @@ class MainActivity : ComponentActivity() {
         safeStartSettingsIntent(
             primary = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
             fallback = Intent(Settings.ACTION_SETTINGS),
-            guidance = "Enable 'EurekaTV Media Reader' under Notification access (or run the ADB grant command in README)."
-        )
-    }
-
-    private fun openAccessibilitySettings() {
-        safeStartSettingsIntent(
-            primary = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-            fallback = Intent(Settings.ACTION_SETTINGS),
-            guidance = "Enable 'EurekaTV Remote & Screen Context' under Settings > System > Accessibility."
+            guidance = "Enable 'EurekaTV Media Reader' under Settings > Apps > Special app access > Notification access."
         )
     }
 

@@ -31,7 +31,7 @@
         <a href="#demo">Live Demo</a>
         <a href="#how-it-works">How It Works</a>
         <a href="#install">Install on TV</a>
-        <a class="nav-cta" href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk">Download APK</a>
+        <a class="nav-cta" href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk">Download APK</a>
       </nav>
     </div>
   </header>
@@ -43,21 +43,21 @@
           <p class="eyebrow">Native Google TV &amp; Android TV Overlay</p>
           <h1>Your TV knows what’s playing. Now it drops the coolest trivia.</h1>
           <p class="hero-lead">
-            <strong>EurekaTV</strong> runs silently behind YouTube, Netflix, Plex, and Kodi. Using MediaSession metadata, Accessibility context, and on-demand scene recognition with the Gemini API, it floats a 10-foot-readable insight card in the corner—without ever stealing D-pad focus.
+            <strong>EurekaTV</strong> runs silently behind YouTube, Netflix, Plex, and Kodi—with zero Accessibility setup required. Pause your video anytime or let it chime in every few minutes with a crisp, 10-foot-readable Gemini trivia card that never steals D-pad focus.
           </p>
           <div class="hero-actions">
-            <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk" class="btn btn-primary" id="hero-download-apk">Download APK (v1.0.0)</a>
+            <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk" class="btn btn-primary" id="hero-download-apk">Download APK (v1.1.0)</a>
             <a href="#demo" class="btn btn-secondary" id="hero-try-demo">Try Interactive TV Demo</a>
             <a href="https://github.com/idan-fun/EurekaTV" class="btn btn-secondary" id="hero-github-link" target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
           <dl class="hero-facts" aria-label="Key technical highlights">
             <div>
-              <dt>Zero Focus Steal</dt>
-              <dd>Non-focusable corner overlay</dd>
+              <dt>Pause &amp; Timed</dt>
+              <dd>Triggers on Pause or every X min</dd>
             </div>
             <div>
-              <dt>DRM-Aware</dt>
-              <dd>Auto-fallback on FLAG_SECURE</dd>
+              <dt>No Accessibility</dt>
+              <dd>Clean sideload, zero focus steal</dd>
             </div>
             <div>
               <dt>Direct Gemini v1</dt>
@@ -80,7 +80,7 @@
               >
             </picture>
           </div>
-          <figcaption class="mascot-caption">Meet Sparky—always twisting in a fresh bulb when a new scene starts.</figcaption>
+          <figcaption class="mascot-caption">Meet Sparky—always twisting in a fresh bulb when you pause or a new scene hits.</figcaption>
         </figure>
       </div>
     </section>
@@ -91,7 +91,7 @@
           <p class="eyebrow">Interactive Preview</p>
           <h2 id="demo-heading">See the corner overlay in action</h2>
           <p class="section-subtitle">
-            Switch what’s playing on the simulated Google TV screen, move the card to any overscan-safe corner, or tap <strong>Double-Press Info (i)</strong> to ask for a fresh, non-repeating insight.
+            Switch what’s playing on the simulated Google TV screen, move the card to any overscan-safe corner, or hit <strong>Pause Video</strong> to get a fresh, non-repeating insight on the spot.
           </p>
         </div>
 
@@ -130,7 +130,7 @@
                 <p class="overlay-body" id="overlay-body">
                   Physicist Kip Thorne supplied Einstein field equations to the VFX team; rendering the black hole revealed light-bending visuals that yielded two published scientific papers.
                 </p>
-                <p class="overlay-footer">EurekaTV · Double-press Info (i) for another insight</p>
+                <p class="overlay-footer">EurekaTV · Pause video for another fact · Auto: Every 5 min</p>
                 <div class="overlay-timer-track" aria-hidden="true">
                   <div class="overlay-timer-fill" id="overlay-timer-fill"></div>
                 </div>
@@ -155,13 +155,13 @@
 
             <div class="control-row">
               <div class="control-group">
-                <span class="control-label">Remote Control Shortcut</span>
+                <span class="control-label">Live Triggers</span>
                 <div class="button-strip">
                   <button type="button" class="btn btn-primary btn-sm" id="remote-trigger-btn">
-                    Double-Press Info (i) — New Insight
+                    Pause Video — Show Fresh Insight
                   </button>
                   <button type="button" class="btn btn-secondary btn-sm" id="auto-cycle-btn">
-                    Play Auto-Demo
+                    Play Periodic Demo
                   </button>
                 </div>
               </div>
@@ -187,30 +187,30 @@
           <p class="eyebrow">Architecture</p>
           <h2 id="architecture-heading">Built around real Google TV constraints</h2>
           <p class="section-subtitle">
-            Streaming apps behave differently under the hood—especially with hardware DRM. EurekaTV layers three native Android signals so identification stays reliable everywhere.
+            No Accessibility permission needed. EurekaTV combines MediaSession playback tracking, smart pause &amp; periodic triggers, and optional DRM-aware vision so it works smoothly on sideloaded Google TV devices.
           </p>
         </div>
 
         <ol class="steps-list">
           <li class="step-card">
             <span class="step-num">01</span>
-            <h3>Read MediaSession &amp; Screen Context</h3>
+            <h3>Watch Playback, Pause &amp; Timers</h3>
             <p>
-              <code>MediaSessionTracker</code> listens to active playback sessions for title, episode, channel, timestamp, and poster artwork—working across Netflix, Disney+, Prime Video, YouTube, Plex, and Spotify. When a player omits metadata, <code>TvAccessibilityService</code> reads visible titles and listens for your double-press remote shortcut.
+              <code>MediaSessionTracker</code> reads real-time title, episode, channel, timestamp, and poster artwork across Netflix, Disney+, Prime Video, YouTube, Plex, and Spotify. <code>PlaybackTriggerPolicy</code> fires automatically when a new video starts, whenever you press <strong>Pause</strong>, or every <strong>1–15 minutes</strong> while watching.
             </p>
           </li>
           <li class="step-card">
             <span class="step-num">02</span>
             <h3>Snap a Frame &amp; Detect DRM Automatically</h3>
             <p>
-              On demand, <code>ScreenFrameCapturer</code> acquires a single downscaled JPEG via <code>MediaProjection</code> and tears down the virtual display immediately. <code>FrameAnalyzer</code> checks pixel luma to catch <code>FLAG_SECURE</code> black frames on DRM apps and gracefully switches to metadata + artwork.
+              When Visual Capture is armed, <code>ScreenFrameCapturer</code> grabs a single downscaled JPEG via <code>MediaProjection</code> and releases the virtual display immediately. <code>FrameAnalyzer</code> catches <code>FLAG_SECURE</code> black frames on DRM apps and seamlessly falls back to metadata + artwork.
             </p>
           </li>
           <li class="step-card">
             <span class="step-num">03</span>
             <h3>Structured Gemini Trivia, Zero Focus Steal</h3>
             <p>
-              <code>GeminiInsightClient</code> calls the Gemini Interactions API v1 (<code>gemini-helium</code> or <code>gemini-3.5-flash-lite</code>) with <code>store: false</code>, strict JSON schema output, spoiler-free protection, and previously shown fact deduplication. <code>OverlayCardManager</code> floats the result with <code>FLAG_NOT_FOCUSABLE</code> inside TV overscan margins.
+              <code>GeminiInsightClient</code> calls the Gemini Interactions API v1 (<code>gemini-helium</code> or <code>gemini-3.5-flash-lite</code>) with <code>store: false</code>, strict JSON schema output, spoiler-free protection, and per-video fact deduplication. <code>OverlayCardManager</code> floats the card with <code>FLAG_NOT_FOCUSABLE</code> inside TV overscan margins.
             </p>
           </li>
         </ol>
@@ -223,17 +223,17 @@
           <p class="eyebrow">Direct Download · No ADB Needed</p>
           <h2 id="install-heading">Install EurekaTV straight onto Google TV</h2>
           <p class="section-subtitle">
-            Download the ready-to-install APK directly from GitHub Releases—no computer, terminal, or ADB required.
+            Download the ready-to-install APK directly from GitHub Releases—no computer, terminal, ADB, or Accessibility permission required.
           </p>
         </div>
 
         <div class="download-callout">
           <div class="download-callout-copy">
-            <h3>EurekaTV v1.0.0 for Google TV / Android TV</h3>
-            <p>Android 8.0+ (API 26+) · Includes built-in Demo Mode &amp; direct Gemini API setup.</p>
+            <h3>EurekaTV v1.1.0 for Google TV / Android TV</h3>
+            <p>Android 8.0+ (API 26+) · Pause-to-Insight, configurable timer, Demo Mode &amp; direct Gemini API setup.</p>
           </div>
           <div class="download-callout-actions">
-            <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk" class="btn btn-primary" id="install-download-apk">Download APK</a>
+            <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk" class="btn btn-primary" id="install-download-apk">Download APK</a>
             <a href="https://github.com/idan-fun/EurekaTV/releases" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">All Releases</a>
           </div>
         </div>
@@ -255,9 +255,9 @@
           </li>
           <li class="step-card">
             <span class="step-num">STEP 03</span>
-            <h3>Enable Permissions &amp; Watch</h3>
+            <h3>Enable Overlay &amp; Watch</h3>
             <p>
-              Open <strong>EurekaTV</strong>, follow the in-app permission buttons with your remote, test <strong>Demo Mode</strong> right away, and paste your Gemini API key easily using the <strong>Google TV phone app</strong> keyboard.
+              Open <strong>EurekaTV</strong>, grant <strong>Display over other apps</strong> and <strong>Media Access</strong>, pick your preferred periodic interval (1–15 min) + <strong>Show on Pause</strong>, and paste your Gemini API key via the <strong>Google TV phone app</strong> keyboard.
             </p>
           </li>
         </ol>
@@ -273,7 +273,7 @@
                 <span class="tip" role="status"></span>
               </span>
             </div>
-            <pre tabindex="0"><code id="cmd-apk-url">https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk</code></pre>
+            <pre tabindex="0"><code id="cmd-apk-url">https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk</code></pre>
           </article>
 
           <details class="developer-details">
@@ -290,7 +290,7 @@
                   </span>
                 </div>
                 <pre tabindex="0"><code id="cmd-adb">adb connect &lt;TV_IP_ADDRESS&gt;:5555
-adb install -r EurekaTV-v1.0.0-debug.apk
+adb install -r EurekaTV-debug.apk
 adb shell appops set com.eurekatv.app SYSTEM_ALERT_WINDOW allow
 adb shell cmd notification allow_listener com.eurekatv.app/com.eurekatv.app.detection.TvMediaNotificationListener
 adb shell am start -n com.eurekatv.app/.ui.MainActivity --es gemini_api_key "YOUR_GEMINI_API_KEY"</code></pre>

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.0)'
+        description: 'Release tag name (e.g. v1.1.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.1.0'
 
 permissions:
   contents: write
@@ -43,23 +43,26 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${{ github.event.inputs.tag }}"
           fi
-          APK_NAME="EurekaTV-${TAG}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          VERSIONED_APK="EurekaTV-${TAG}-debug.apk"
+          LATEST_APK="EurekaTV-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "${VERSIONED_APK}"
+          cp app/build/outputs/apk/debug/app-debug.apk "${LATEST_APK}"
 
-          cat <<'EOF' > release-notes.md
-          ## EurekaTV — Live AI Trivia & Scene Insights for Google TV
+          cat <<EOF > release-notes.md
+          ## EurekaTV ${TAG} — Live AI Trivia & Scene Insights for Google TV
 
-          ### Direct Install on Google TV (No ADB Required)
-          1. Download **`EurekaTV-v1.0.0-debug.apk`** directly on your Google TV using the **Downloader** app (or download on your phone and send it to your TV with **Send Files to TV**).
+          ### Direct Install on Google TV (No ADB, No Accessibility Required)
+          1. Download **\`${LATEST_APK}\`** (or \`${VERSIONED_APK}\`) directly on your Google TV using the **Downloader** app (or beam from your phone via **Send Files to TV**).
           2. Enable **Install unknown apps** when prompted and install **EurekaTV**.
-          3. Launch **EurekaTV**, grant **Display over other apps** + **Notification / Media Access** + **Accessibility** right from the in-app setup checklist, and try **Demo Mode** immediately—or paste your Gemini API key using the Google TV phone remote keyboard.
+          3. Launch **EurekaTV**, grant **Display over other apps** + **Notification / Media Access** (optional: **Arm Vision**), and paste your Gemini API key with the **Google TV phone app** keyboard—or test **Demo Mode** right away.
 
-          ### What's Included
-          - **Hybrid Video Detection:** MediaSession metadata + artwork (works across Netflix, Disney+, Prime Video, YouTube, Plex, Kodi), Accessibility fallback, and on-demand `MediaProjection` visual scene recognition with automatic DRM (`FLAG_SECURE`) black-frame fallback.
-          - **Direct Gemini Interactions API v1:** Uses `gemini-helium` or `gemini-3.5-flash-lite` with `store: false`, structured JSON output, spoiler-free protection, and non-repeating insights per video.
-          - **Zero Focus Stealing:** Floating corner overlay (`FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`) inside Google TV's overscan-safe margins with customizable corner, duration, and double-press remote shortcut.
+          ### What's New in ${TAG}
+          - **Removed Accessibility Service:** No more Android 13/14/15 sideload "Restricted settings" Accessibility friction!
+          - **Pause-to-Insight Trigger:** Press **Pause** on your TV remote anytime during a movie, show, or YouTube video to automatically pop up a fresh trivia card.
+          - **Configurable Periodic Auto-Insights:** Choose **Off, Every 1 min, 3 min, 5 min, 10 min, or 15 min** in Settings to receive periodic non-repeating insights while watching.
+          - **Hybrid Detection & Gemini Interactions API v1:** MediaSession metadata + artwork (DRM-safe) combined with optional on-demand \`MediaProjection\` visual capture and automatic \`FLAG_SECURE\` black-frame fallback.
           EOF
 
-          gh release create "${TAG}" "${APK_NAME}" \
+          gh release create "${TAG}" "${VERSIONED_APK}" "${LATEST_APK}" \
             --title "EurekaTV ${TAG}" \
             --notes-file release-notes.md

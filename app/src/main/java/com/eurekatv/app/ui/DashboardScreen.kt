@@ -60,14 +60,13 @@ import com.eurekatv.app.model.AppSettings
 import com.eurekatv.app.model.GeminiModelOption
 import com.eurekatv.app.model.LiveServiceState
 import com.eurekatv.app.model.OverlayCorner
-import com.eurekatv.app.model.RemoteShortcut
+import com.eurekatv.app.model.PeriodicInsightInterval
 import com.eurekatv.app.model.ServiceStatus
 import com.eurekatv.app.model.VideoInsight
 
 data class PermissionSnapshot(
     val overlayGranted: Boolean,
     val notificationAccessGranted: Boolean,
-    val accessibilityGranted: Boolean,
     val visualCaptureArmed: Boolean
 )
 
@@ -86,7 +85,6 @@ fun DashboardScreen(
     onToggleService: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
-    onRequestAccessibilityAccess: () -> Unit,
     onArmVisualCapture: () -> Unit,
     onTriggerAnalyzeNow: () -> Unit,
     onSimulateDemoOverlay: () -> Unit,
@@ -95,11 +93,12 @@ fun DashboardScreen(
     onSelectModel: (GeminiModelOption) -> Unit,
     onToggleDemoMode: (Boolean) -> Unit,
     onToggleAutoPopup: (Boolean) -> Unit,
+    onToggleShowOnPause: (Boolean) -> Unit,
+    onSelectPeriodicInterval: (PeriodicInsightInterval) -> Unit,
     onToggleVisualCapture: (Boolean) -> Unit,
     onToggleSpoilerFree: (Boolean) -> Unit,
     onSelectCorner: (OverlayCorner) -> Unit,
     onSelectDuration: (Int) -> Unit,
-    onSelectShortcut: (RemoteShortcut) -> Unit,
     onToggleBootStart: (Boolean) -> Unit
 ) {
     var activeTab by remember { mutableStateOf(DashboardTab.CONTROL) }
@@ -111,7 +110,6 @@ fun DashboardScreen(
             .padding(horizontal = 36.dp, vertical = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp)
     ) {
-        // Left Google TV Navigation Rail
         NavigationSidebar(
             activeTab = activeTab,
             liveState = liveState,
@@ -119,7 +117,6 @@ fun DashboardScreen(
             onSelectTab = { activeTab = it }
         )
 
-        // Main Content Pane
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -151,7 +148,6 @@ fun DashboardScreen(
                     onToggleService = onToggleService,
                     onRequestOverlayPermission = onRequestOverlayPermission,
                     onRequestNotificationAccess = onRequestNotificationAccess,
-                    onRequestAccessibilityAccess = onRequestAccessibilityAccess,
                     onArmVisualCapture = onArmVisualCapture,
                     onTriggerAnalyzeNow = onTriggerAnalyzeNow,
                     onSimulateDemoOverlay = onSimulateDemoOverlay
@@ -168,11 +164,12 @@ fun DashboardScreen(
                     onSelectModel = onSelectModel,
                     onToggleDemoMode = onToggleDemoMode,
                     onToggleAutoPopup = onToggleAutoPopup,
+                    onToggleShowOnPause = onToggleShowOnPause,
+                    onSelectPeriodicInterval = onSelectPeriodicInterval,
                     onToggleVisualCapture = onToggleVisualCapture,
                     onToggleSpoilerFree = onToggleSpoilerFree,
                     onSelectCorner = onSelectCorner,
                     onSelectDuration = onSelectDuration,
-                    onSelectShortcut = onSelectShortcut,
                     onToggleBootStart = onToggleBootStart
                 )
             }
@@ -250,7 +247,6 @@ private fun NavigationSidebar(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Compact live status badge at bottom of sidebar
             val statusColor = when (liveState.status) {
                 ServiceStatus.WATCHING -> EurekaTvColors.AccentEmerald
                 ServiceStatus.ANALYZING -> EurekaTvColors.AccentCyan
@@ -352,11 +348,18 @@ private fun ControlCenterPane(
     onToggleService: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
-    onRequestAccessibilityAccess: () -> Unit,
     onArmVisualCapture: () -> Unit,
     onTriggerAnalyzeNow: () -> Unit,
     onSimulateDemoOverlay: () -> Unit
 ) {
+    val activeTriggerSummary = buildList {
+        if (settings.autoPopupOnContentChange) add("on new video")
+        if (settings.showInsightOnPause) add("when paused")
+        if (settings.periodicInterval != PeriodicInsightInterval.OFF) {
+            add(settings.periodicInterval.label.lowercase())
+        }
+    }.ifEmpty { listOf("manual only") }.joinToString(" · ")
+
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -378,7 +381,7 @@ private fun ControlCenterPane(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Automatically identifies what's playing on Google TV via MediaSession metadata, Accessibility context, and on-demand screen recognition—then displays a non-intrusive fun-fact card in the ${settings.overlayCorner.label.lowercase()} corner.",
+                        text = "Automatically identifies what's playing on Google TV and floats non-intrusive trivia cards in the ${settings.overlayCorner.label.lowercase()} corner ($activeTriggerSummary)—no Accessibility service required.",
                         color = EurekaTvColors.TextSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
@@ -416,7 +419,7 @@ private fun ControlCenterPane(
             }
         }
 
-        // Permissions & Capabilities Checklist
+        // Permissions & Capabilities Checklist (no Accessibility needed!)
         item {
             Surface(
                 color = EurekaTvColors.Surface,
@@ -445,22 +448,14 @@ private fun ControlCenterPane(
 
                     PermissionRow(
                         title = "2. Notification / MediaSession Access (Recommended)",
-                        subtitle = "Reads exact video titles, episodes, channels, and artwork from active streaming apps—even on DRM-protected streams.",
+                        subtitle = "Reads active video titles, episodes, channels, artwork, and pause/play state—enabling automatic pause insights even on DRM streams.",
                         granted = permissions.notificationAccessGranted,
                         actionLabel = if (permissions.notificationAccessGranted) "Connected" else "Enable Media",
                         onClick = onRequestNotificationAccess
                     )
 
                     PermissionRow(
-                        title = "3. Accessibility Remote & Context Service",
-                        subtitle = "Enables your remote shortcut (${settings.remoteShortcut.label}) to capture a scene on demand and reads fallback titles.",
-                        granted = permissions.accessibilityGranted,
-                        actionLabel = if (permissions.accessibilityGranted) "Connected" else "Enable Remote",
-                        onClick = onRequestAccessibilityAccess
-                    )
-
-                    PermissionRow(
-                        title = "4. Visual Scene Recognition (MediaProjection)",
+                        title = "3. Visual Scene Recognition (Optional — MediaProjection)",
                         subtitle = "Captures an on-demand snapshot for Gemini vision on non-DRM apps (YouTube, Plex, Kodi). DRM apps automatically fall back to metadata.",
                         granted = permissions.visualCaptureArmed,
                         actionLabel = if (permissions.visualCaptureArmed) "Armed" else "Arm Vision",
@@ -484,8 +479,12 @@ private fun ControlCenterPane(
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
-                            text = "Currently Detected",
-                            color = EurekaTvColors.AccentCyan,
+                            text = if (liveState.isPlaybackPaused) "Currently Paused" else "Currently Detected",
+                            color = if (liveState.isPlaybackPaused) {
+                                EurekaTvColors.AccentAmber
+                            } else {
+                                EurekaTvColors.AccentCyan
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -503,7 +502,7 @@ private fun ControlCenterPane(
                         Text(
                             text = active?.let {
                                 "App: ${it.sourceAppLabel.ifBlank { it.sourcePackage.ifBlank { "Unknown" } }}"
-                            } ?: "Play any video in YouTube, Netflix, or Plex—or press 'Test Floating Card'.",
+                            } ?: "Play or pause any video in YouTube, Netflix, or Plex—or press 'Test Floating Card'.",
                             color = EurekaTvColors.TextSecondary,
                             fontSize = 13.sp
                         )
@@ -534,7 +533,7 @@ private fun ControlCenterPane(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Shortcut: ${settings.remoteShortcut.hint}",
+                                text = "Triggers: $activeTriggerSummary",
                                 color = EurekaTvColors.TextSecondary,
                                 fontSize = 13.sp
                             )
@@ -653,7 +652,7 @@ private fun HistoryPane(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Start the overlay service and play a video—or click 'Test Floating Card' in the Control Center to preview insights here.",
+                        text = "Start the overlay service and play or pause a video—or click 'Test Floating Card' in the Control Center to preview insights here.",
                         color = EurekaTvColors.TextSecondary,
                         fontSize = 14.sp
                     )
@@ -725,11 +724,12 @@ private fun SettingsPane(
     onSelectModel: (GeminiModelOption) -> Unit,
     onToggleDemoMode: (Boolean) -> Unit,
     onToggleAutoPopup: (Boolean) -> Unit,
+    onToggleShowOnPause: (Boolean) -> Unit,
+    onSelectPeriodicInterval: (PeriodicInsightInterval) -> Unit,
     onToggleVisualCapture: (Boolean) -> Unit,
     onToggleSpoilerFree: (Boolean) -> Unit,
     onSelectCorner: (OverlayCorner) -> Unit,
     onSelectDuration: (Int) -> Unit,
-    onSelectShortcut: (RemoteShortcut) -> Unit,
     onToggleBootStart: (Boolean) -> Unit
 ) {
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
@@ -768,7 +768,7 @@ private fun SettingsPane(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Stored locally on your Google TV via DataStore. Tip: avoid typing on the TV remote by pasting from the Google TV phone app or running:\nadb shell am start -n com.eurekatv.app/.ui.MainActivity --es gemini_api_key \"YOUR_KEY\"",
+                        text = "Get a free key at aistudio.google.com/api-keys. Tip: paste it easily from your phone using the Google TV app's remote keyboard.",
                         color = EurekaTvColors.TextSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp
@@ -808,6 +808,66 @@ private fun SettingsPane(
             }
         }
 
+        // Insight Triggers Card (Pause + Periodic Timer + Content Change)
+        item {
+            Surface(
+                color = EurekaTvColors.Surface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, EurekaTvColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "When to Show Insights",
+                        color = EurekaTvColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TvToggleRow(
+                        title = "Show Insight When Pausing Video",
+                        subtitle = "Automatically pop up a fresh fact whenever you press Pause during playback.",
+                        checked = settings.showInsightOnPause,
+                        onCheckedChange = onToggleShowOnPause
+                    )
+                    TvToggleRow(
+                        title = "Auto-show on New Video",
+                        subtitle = "Show an initial insight card automatically when a new movie, show, or YouTube video starts.",
+                        checked = settings.autoPopupOnContentChange,
+                        onCheckedChange = onToggleAutoPopup
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Periodic Auto-Insight Interval (While Watching)",
+                        color = EurekaTvColors.TextPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PeriodicInsightInterval.entries.take(3).forEach { interval ->
+                            TvChipButton(
+                                label = interval.label,
+                                selected = settings.periodicInterval == interval,
+                                onClick = { onSelectPeriodicInterval(interval) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PeriodicInsightInterval.entries.drop(3).forEach { interval ->
+                            TvChipButton(
+                                label = interval.label,
+                                selected = settings.periodicInterval == interval,
+                                onClick = { onSelectPeriodicInterval(interval) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Model selector
         item {
             Surface(
@@ -839,7 +899,7 @@ private fun SettingsPane(
             }
         }
 
-        // Behavior Toggles
+        // Behavior & Privacy Toggles
         item {
             Surface(
                 color = EurekaTvColors.Surface,
@@ -852,7 +912,7 @@ private fun SettingsPane(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Overlay Behavior",
+                        text = "Recognition & Preferences",
                         color = EurekaTvColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
@@ -866,12 +926,6 @@ private fun SettingsPane(
                         },
                         checked = settings.demoModeEnabled,
                         onCheckedChange = onToggleDemoMode
-                    )
-                    TvToggleRow(
-                        title = "Auto-show on Content Change",
-                        subtitle = "Automatically pop up a brief corner card when a new movie, show, or YouTube video starts.",
-                        checked = settings.autoPopupOnContentChange,
-                        onCheckedChange = onToggleAutoPopup
                     )
                     TvToggleRow(
                         title = "Visual Scene Recognition",
@@ -895,7 +949,7 @@ private fun SettingsPane(
             }
         }
 
-        // Layout, Duration, and Remote Shortcut
+        // Layout & Duration
         item {
             Surface(
                 color = EurekaTvColors.Surface,
@@ -935,31 +989,6 @@ private fun SettingsPane(
                                 label = "${seconds}s",
                                 selected = settings.displayDurationSec == seconds,
                                 onClick = { onSelectDuration(seconds) }
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "On-Demand Remote Shortcut",
-                        color = EurekaTvColors.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RemoteShortcut.entries.take(3).forEach { shortcut ->
-                            TvChipButton(
-                                label = shortcut.label,
-                                selected = settings.remoteShortcut == shortcut,
-                                onClick = { onSelectShortcut(shortcut) }
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RemoteShortcut.entries.drop(3).forEach { shortcut ->
-                            TvChipButton(
-                                label = shortcut.label,
-                                selected = settings.remoteShortcut == shortcut,
-                                onClick = { onSelectShortcut(shortcut) }
                             )
                         }
                     }

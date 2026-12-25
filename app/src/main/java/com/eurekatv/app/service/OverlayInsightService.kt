@@ -14,19 +14,20 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
-import com.eurekatv.app.R
 import com.eurekatv.app.EurekaTvApp
+import com.eurekatv.app.R
 import com.eurekatv.app.ai.DemoInsightProvider
 import com.eurekatv.app.ai.GeminiInsightClient
 import com.eurekatv.app.capture.FrameCaptureResult
 import com.eurekatv.app.capture.ScreenFrameCapturer
-import com.eurekatv.app.data.BackgroundSignal
 import com.eurekatv.app.data.ServiceStateStore
 import com.eurekatv.app.data.SettingsRepository
+import com.eurekatv.app.detection.MediaSessionEvent
 import com.eurekatv.app.detection.MediaSessionTracker
-import com.eurekatv.app.detection.TvAccessibilityService
+import com.eurekatv.app.detection.PlaybackTriggerPolicy
 import com.eurekatv.app.detection.TvMediaNotificationListener
 import com.eurekatv.app.model.AppSettings
+import com.eurekatv.app.model.PeriodicInsightInterval
 import com.eurekatv.app.model.ServiceStatus
 import com.eurekatv.app.model.VideoContext
 import com.eurekatv.app.overlay.OverlayCardManager
@@ -34,13 +35,16 @@ import com.eurekatv.app.ui.MainActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Foreground background service that listens to Google TV playback metadata,
- * Accessibility fallback titles, optional MediaProjection snapshots, and remote hotkeys,
- * then renders non-focusable Gemini insight cards via OverlayCardManager.
+ * Foreground background service that watches Google TV playback via MediaSession and optional
+ * MediaProjection snapshots, surfacing non-focusable Gemini insight cards automatically on:
+ *  1) Content changes (new video/episode starts),
+ *  2) Pausing playback, and
+ *  3) Configurable periodic intervals while watching.
  */
 class OverlayInsightService : LifecycleService() {
 
@@ -51,6 +55,7 @@ class OverlayInsightService : LifecycleService() {
 
     private val geminiClient = GeminiInsightClient()
     private val demoProvider = DemoInsightProvider()
+    private val triggerPolicy = PlaybackTriggerPolicy()
 
     @Volatile
     private var currentSettings: AppSettings = AppSettings()
@@ -58,9 +63,16 @@ class OverlayInsightService : LifecycleService() {
     @Volatile
     private var latestVideoContext: VideoContext? = null
 
+    @Volatile
+    private var isPlaybackCurrentlyPlaying: Boolean = false
+
+    @Volatile
+    private var lastInsightShownAtMs: Long = 0L
+
     private var lastAutoTriggeredFingerprint: String = ""
     private var debounceJob: Job? = null
     private var activeInsightJob: Job? = null
+    private var periodicSchedulerJob: Job? = null
 
     // Tracks previously displayed insight strings per video fingerprint to avoid repeats
     private val shownInsightsByFingerprint = ConcurrentHashMap<String, MutableList<String>>()
@@ -73,8 +85,8 @@ class OverlayInsightService : LifecycleService() {
             ServiceStateStore.setVisualCaptureArmed(false)
             updateForegroundNotification(withMediaProjection = false)
         }
-        mediaSessionTracker = MediaSessionTracker(applicationContext) { video ->
-            onVideoContextUpdate(video, fromAccessibilityFallback = false)
+        mediaSessionTracker = MediaSessionTracker(applicationContext) { event ->
+            onMediaSessionEvent(event)
         }
 
         ensureNotificationChannel()
@@ -83,18 +95,14 @@ class OverlayInsightService : LifecycleService() {
         ServiceStateStore.setNotificationListenerConnected(
             TvMediaNotificationListener.isEnabled(this)
         )
-        ServiceStateStore.setAccessibilityServiceConnected(
-            TvAccessibilityService.isEnabled(this)
-        )
 
         observeSettings()
-        observeSignals()
         mediaSessionTracker.start()
+        startPeriodicScheduler()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        // Re-attempt attaching MediaSessionTracker in case the user just granted Notification Access
         mediaSessionTracker.start()
 
         when (intent?.action) {
@@ -128,7 +136,7 @@ class OverlayInsightService : LifecycleService() {
             }
 
             ACTION_TRIGGER_NOW -> {
-                triggerOnDemandInsight()
+                triggerInsightNow(loadingSubtitle = null)
             }
 
             ACTION_SIMULATE_DEMO -> {
@@ -146,9 +154,11 @@ class OverlayInsightService : LifecycleService() {
     override fun onDestroy() {
         debounceJob?.cancel()
         activeInsightJob?.cancel()
+        periodicSchedulerJob?.cancel()
         mediaSessionTracker.stop()
         screenFrameCapturer.shutdown()
         overlayCardManager.dismissNow()
+        triggerPolicy.reset()
         ServiceStateStore.setVisualCaptureArmed(false)
         ServiceStateStore.setServiceRunning(false)
         super.onDestroy()
@@ -157,46 +167,89 @@ class OverlayInsightService : LifecycleService() {
     private fun observeSettings() {
         lifecycleScope.launch {
             settingsRepository.settingsFlow.collectLatest { settings ->
+                val previousInterval = currentSettings.periodicInterval
                 currentSettings = settings
-            }
-        }
-    }
-
-    private fun observeSignals() {
-        lifecycleScope.launch {
-            ServiceStateStore.signals.collect { signal ->
-                when (signal) {
-                    is BackgroundSignal.AccessibilityContextDetected -> {
-                        onVideoContextUpdate(signal.context, fromAccessibilityFallback = true)
-                    }
-
-                    BackgroundSignal.RemoteShortcutPressed -> {
-                        triggerOnDemandInsight()
-                    }
-
-                    is BackgroundSignal.DismissOverlayRequested -> {
-                        overlayCardManager.dismissNow()
-                    }
+                if (previousInterval != settings.periodicInterval) {
+                    startPeriodicScheduler()
                 }
             }
         }
     }
 
-    private fun onVideoContextUpdate(video: VideoContext, fromAccessibilityFallback: Boolean) {
-        val current = latestVideoContext
-        // Prefer rich MediaSession metadata over Accessibility screen scraping for the same app
-        if (fromAccessibilityFallback &&
-            current != null &&
-            current.sourcePackage == video.sourcePackage &&
-            (System.currentTimeMillis() - current.capturedAtMs) < 15_000L &&
-            current.hasMetadata
-        ) {
+    private fun startPeriodicScheduler() {
+        periodicSchedulerJob?.cancel()
+        periodicSchedulerJob = lifecycleScope.launch {
+            while (isActive) {
+                delay(PERIODIC_POLL_TICK_MS)
+                val settings = currentSettings
+                if (settings.periodicInterval == PeriodicInsightInterval.OFF) continue
+
+                val freshVideo = mediaSessionTracker.pollCurrentActiveVideo()
+                if (freshVideo != null) {
+                    latestVideoContext = freshVideo
+                    isPlaybackCurrentlyPlaying = freshVideo.isPlaying
+                    ServiceStateStore.setActiveVideo(freshVideo)
+                }
+
+                val hasVideoOrVision = (latestVideoContext?.hasMetadata == true) ||
+                    (settings.visualCaptureEnabled && screenFrameCapturer.isArmed)
+
+                // If visual capture is armed without MediaSession metadata (e.g. HDMI/unlisted app),
+                // allow periodic visual insights even when MediaSession isn't reporting playback.
+                val effectivelyPlaying = isPlaybackCurrentlyPlaying ||
+                    (latestVideoContext == null && settings.visualCaptureEnabled && screenFrameCapturer.isArmed)
+
+                val now = System.currentTimeMillis()
+                val shouldFire = triggerPolicy.shouldRunPeriodicInsight(
+                    intervalMs = settings.periodicInterval.intervalMs,
+                    nowMs = now,
+                    lastInsightAtMs = lastInsightShownAtMs,
+                    isPlaying = effectivelyPlaying,
+                    hasVideoOrVisualSource = hasVideoOrVision
+                )
+
+                if (shouldFire) {
+                    val contextToAnalyze = latestVideoContext ?: VideoContext(
+                        sourceAppLabel = "Google TV",
+                        fingerprint = "visual|periodic"
+                    )
+                    lastInsightShownAtMs = now
+                    runInsightPipeline(
+                        baseContext = contextToAnalyze,
+                        showLoadingBanner = false,
+                        customLoadingMessage = null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun onMediaSessionEvent(event: MediaSessionEvent) {
+        val video = event.video
+        latestVideoContext = video
+        isPlaybackCurrentlyPlaying = event.isPlaying
+        ServiceStateStore.setActiveVideo(video)
+        ServiceStateStore.setPlaybackPaused(event.isPaused)
+
+        val now = System.currentTimeMillis()
+        val pausedFromPlaying = triggerPolicy.onPlaybackStateObserved(
+            isPlaying = event.isPlaying,
+            isPaused = event.isPaused,
+            nowMs = now
+        )
+
+        if (pausedFromPlaying && currentSettings.showInsightOnPause) {
+            debounceJob?.cancel()
+            lastInsightShownAtMs = now
+            runInsightPipeline(
+                baseContext = video,
+                showLoadingBanner = true,
+                customLoadingMessage = "Paused · Finding a fresh insight for ${video.title.ifBlank { "this scene" }}..."
+            )
             return
         }
 
-        latestVideoContext = video
-        ServiceStateStore.setActiveVideo(video)
-
+        if (!event.isPlaying) return
         if (!currentSettings.autoPopupOnContentChange) return
         if (video.fingerprint.isBlank() || video.fingerprint == lastAutoTriggeredFingerprint) return
 
@@ -205,14 +258,16 @@ class OverlayInsightService : LifecycleService() {
             delay(CONTENT_CHANGE_DEBOUNCE_MS)
             if (video.fingerprint == lastAutoTriggeredFingerprint) return@launch
             lastAutoTriggeredFingerprint = video.fingerprint
+            lastInsightShownAtMs = System.currentTimeMillis()
             runInsightPipeline(
                 baseContext = video,
-                isOnDemand = false
+                showLoadingBanner = false,
+                customLoadingMessage = null
             )
         }
     }
 
-    private fun triggerOnDemandInsight() {
+    private fun triggerInsightNow(loadingSubtitle: String?) {
         val freshMediaContext = mediaSessionTracker.pollCurrentActiveVideo()
         val baseContext = freshMediaContext ?: latestVideoContext ?: VideoContext(
             title = "",
@@ -224,9 +279,11 @@ class OverlayInsightService : LifecycleService() {
             ServiceStateStore.setActiveVideo(freshMediaContext)
         }
 
+        lastInsightShownAtMs = System.currentTimeMillis()
         runInsightPipeline(
             baseContext = baseContext,
-            isOnDemand = true
+            showLoadingBanner = true,
+            customLoadingMessage = loadingSubtitle
         )
     }
 
@@ -235,6 +292,7 @@ class OverlayInsightService : LifecycleService() {
         val demoVideo = scenario.sampleContext.copy(capturedAtMs = System.currentTimeMillis())
         latestVideoContext = demoVideo
         lastAutoTriggeredFingerprint = demoVideo.fingerprint
+        lastInsightShownAtMs = System.currentTimeMillis()
         ServiceStateStore.setActiveVideo(demoVideo)
 
         activeInsightJob?.cancel()
@@ -248,14 +306,16 @@ class OverlayInsightService : LifecycleService() {
                 insight = insight,
                 corner = settings.overlayCorner,
                 durationSec = settings.displayDurationSec,
-                shortcut = settings.remoteShortcut
+                showOnPauseEnabled = settings.showInsightOnPause,
+                periodicInterval = settings.periodicInterval
             )
         }
     }
 
     private fun runInsightPipeline(
         baseContext: VideoContext,
-        isOnDemand: Boolean
+        showLoadingBanner: Boolean,
+        customLoadingMessage: String?
     ) {
         activeInsightJob?.cancel()
         activeInsightJob = lifecycleScope.launch {
@@ -269,10 +329,10 @@ class OverlayInsightService : LifecycleService() {
                 return@launch
             }
 
-            if (isOnDemand) {
+            if (showLoadingBanner) {
                 overlayCardManager.showAnalyzing(
                     corner = settings.overlayCorner,
-                    subtitle = if (baseContext.hasMetadata) {
+                    subtitle = customLoadingMessage ?: if (baseContext.hasMetadata) {
                         "Finding a fresh insight for ${baseContext.title}..."
                     } else {
                         "Scanning TV screen to identify what's playing..."
@@ -285,7 +345,6 @@ class OverlayInsightService : LifecycleService() {
                 "Analyzing ${baseContext.displayLabel}..."
             )
 
-            // Capture a single live frame when visual capture is enabled and armed
             var enrichedContext = baseContext
             if (settings.visualCaptureEnabled && screenFrameCapturer.isArmed && !settings.effectiveDemoMode) {
                 when (val capture = screenFrameCapturer.captureSingleFrame()) {
@@ -314,27 +373,29 @@ class OverlayInsightService : LifecycleService() {
             val priorList = shownInsightsByFingerprint.getOrPut(fingerprintKey) { mutableListOf() }
 
             if (settings.effectiveDemoMode) {
-                if (isOnDemand) delay(450L)
+                if (showLoadingBanner) delay(450L)
                 val demoInsight = demoProvider.generateDemoInsight(enrichedContext, priorList)
                 priorList.add(demoInsight.insight)
+                lastInsightShownAtMs = System.currentTimeMillis()
                 ServiceStateStore.recordInsight(demoInsight)
                 overlayCardManager.showInsight(
                     insight = demoInsight,
                     corner = settings.overlayCorner,
                     durationSec = settings.displayDurationSec,
-                    shortcut = settings.remoteShortcut
+                    showOnPauseEnabled = settings.showInsightOnPause,
+                    periodicInterval = settings.periodicInterval
                 )
                 return@launch
             }
 
             if (!enrichedContext.hasMetadata && !enrichedContext.hasAnyVisual) {
                 val msg = if (enrichedContext.captureBlockedByDrm) {
-                    "Video is DRM-protected and no MediaSession title was detected. Enable Notification Access in Settings."
+                    "Video is DRM-protected and no MediaSession title was detected. Enable Notification / Media Access."
                 } else {
-                    "No active video title or screen frame found. Enable Notification Access or Visual Capture."
+                    "No active video title or screen frame found. Enable Media Access or Visual Capture."
                 }
                 ServiceStateStore.setStatus(ServiceStatus.WATCHING, msg)
-                if (isOnDemand) {
+                if (showLoadingBanner) {
                     overlayCardManager.showError("Nothing Detected Yet", msg, settings.overlayCorner)
                 }
                 return@launch
@@ -351,19 +412,21 @@ class OverlayInsightService : LifecycleService() {
             result.fold(
                 onSuccess = { insight ->
                     priorList.add(insight.insight)
+                    lastInsightShownAtMs = System.currentTimeMillis()
                     ServiceStateStore.recordInsight(insight)
                     overlayCardManager.showInsight(
                         insight = insight,
                         corner = settings.overlayCorner,
                         durationSec = settings.displayDurationSec,
-                        shortcut = settings.remoteShortcut
+                        showOnPauseEnabled = settings.showInsightOnPause,
+                        periodicInterval = settings.periodicInterval
                     )
                 },
                 onFailure = { error ->
                     val detail = error.message ?: "Unable to reach Gemini API"
                     Log.w(TAG, "Gemini insight request failed: $detail", error)
                     ServiceStateStore.setStatus(ServiceStatus.ERROR, detail)
-                    if (isOnDemand) {
+                    if (showLoadingBanner) {
                         overlayCardManager.showError(
                             title = "EurekaTV Error",
                             detail = detail,
@@ -424,9 +487,9 @@ class OverlayInsightService : LifecycleService() {
         )
 
         val contentText = if (withMediaProjection) {
-            "Active · Visual scene capture + media metadata ready"
+            "Active · Visual capture + Pause & timed insights ready"
         } else {
-            "Active · Watching media playback for video insights"
+            "Active · Pause video or wait for timed insights"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -458,6 +521,7 @@ class OverlayInsightService : LifecycleService() {
         private const val CHANNEL_ID = "eurekatv_overlay_channel"
         private const val NOTIFICATION_ID = 4201
         private const val CONTENT_CHANGE_DEBOUNCE_MS = 2_200L
+        private const val PERIODIC_POLL_TICK_MS = 10_000L
 
         const val ACTION_START = "com.eurekatv.app.action.START"
         const val ACTION_STOP = "com.eurekatv.app.action.STOP"

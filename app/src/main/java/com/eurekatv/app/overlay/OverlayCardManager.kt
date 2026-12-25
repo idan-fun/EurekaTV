@@ -22,7 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.eurekatv.app.model.OverlayCorner
-import com.eurekatv.app.model.RemoteShortcut
+import com.eurekatv.app.model.PeriodicInsightInterval
 import com.eurekatv.app.model.VideoInsight
 
 /**
@@ -50,7 +50,6 @@ class OverlayCardManager(private val context: Context) {
             val card = buildLoadingView(subtitle)
             attachView(card, corner, widthDp = 340)
             animateIn(card, corner)
-            // Safety fallback auto-dismiss if network hangs
             scheduleDismiss(durationMs = 20_000L, progressBar = null)
         }
     }
@@ -59,7 +58,8 @@ class OverlayCardManager(private val context: Context) {
         insight: VideoInsight,
         corner: OverlayCorner,
         durationSec: Int,
-        shortcut: RemoteShortcut
+        showOnPauseEnabled: Boolean,
+        periodicInterval: PeriodicInsightInterval
     ) {
         mainHandler.post {
             if (!canDrawOverlays()) {
@@ -67,7 +67,8 @@ class OverlayCardManager(private val context: Context) {
                 return@post
             }
             cancelScheduledDismiss()
-            val built = buildInsightView(insight, shortcut)
+            val footerHint = buildFooterHint(showOnPauseEnabled, periodicInterval)
+            val built = buildInsightView(insight, footerHint)
             attachView(built.root, corner, widthDp = 410)
             animateIn(built.root, corner)
             scheduleDismiss(
@@ -97,6 +98,20 @@ class OverlayCardManager(private val context: Context) {
             cancelScheduledDismiss()
             removeCurrentViewImmediately()
         }
+    }
+
+    private fun buildFooterHint(
+        showOnPauseEnabled: Boolean,
+        periodicInterval: PeriodicInsightInterval
+    ): String {
+        val parts = mutableListOf("EurekaTV")
+        if (showOnPauseEnabled) {
+            parts.add("Pause video for another fact")
+        }
+        if (periodicInterval != PeriodicInsightInterval.OFF) {
+            parts.add("Auto: ${periodicInterval.label}")
+        }
+        return parts.joinToString("  ·  ")
     }
 
     private fun attachView(view: View, corner: OverlayCorner, widthDp: Int) {
@@ -203,7 +218,7 @@ class OverlayCardManager(private val context: Context) {
 
     private fun buildInsightView(
         insight: VideoInsight,
-        shortcut: RemoteShortcut
+        footerHint: String
     ): BuiltInsightCard {
         val accentColor = categoryAccentColor(insight.category)
 
@@ -214,12 +229,14 @@ class OverlayCardManager(private val context: Context) {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 setColor(Color.parseColor("#E80B1220"))
-                setStroke(dp(1), Color.argb(135, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                setStroke(
+                    dp(1),
+                    Color.argb(135, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                )
             }
             elevation = dp(12).toFloat()
         }
 
-        // Top badge row: Category pill + detection source badge
         val badgeRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -239,11 +256,7 @@ class OverlayCardManager(private val context: Context) {
         }
         badgeRow.addView(categoryBadge)
 
-        val spacer = View(context)
-        badgeRow.addView(
-            spacer,
-            LinearLayout.LayoutParams(0, dp(1), 1f)
-        )
+        badgeRow.addView(View(context), LinearLayout.LayoutParams(0, dp(1), 1f))
 
         val sourceChip = TextView(context).apply {
             text = formatSourceChip(insight.detectionSource)
@@ -266,7 +279,6 @@ class OverlayCardManager(private val context: Context) {
             )
         )
 
-        // Identified video title + app
         val titleLine = buildString {
             append(insight.identifiedTitle)
             if (insight.sourceAppLabel.isNotBlank()) {
@@ -286,12 +298,9 @@ class OverlayCardManager(private val context: Context) {
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(8)
-            }
+            ).apply { topMargin = dp(8) }
         )
 
-        // Punchy headline
         val headlineView = TextView(context).apply {
             text = insight.headline
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
@@ -305,12 +314,9 @@ class OverlayCardManager(private val context: Context) {
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(3)
-            }
+            ).apply { topMargin = dp(3) }
         )
 
-        // Insight body text
         val bodyView = TextView(context).apply {
             text = insight.insight
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -324,14 +330,11 @@ class OverlayCardManager(private val context: Context) {
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(6)
-            }
+            ).apply { topMargin = dp(6) }
         )
 
-        // Footer hint
         val footerView = TextView(context).apply {
-            text = "EurekaTV  ·  ${shortcut.hint} for another insight"
+            text = footerHint
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(Color.parseColor("#64748B"))
             maxLines = 1
@@ -342,12 +345,9 @@ class OverlayCardManager(private val context: Context) {
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(10)
-            }
+            ).apply { topMargin = dp(10) }
         )
 
-        // Animated countdown bar
         val progressTrack = FrameLayout(context).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(4).toFloat()
@@ -372,9 +372,7 @@ class OverlayCardManager(private val context: Context) {
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(3)
-            ).apply {
-                topMargin = dp(8)
-            }
+            ).apply { topMargin = dp(8) }
         )
 
         return BuiltInsightCard(root = container, countdownBar = progressFill)
@@ -389,7 +387,7 @@ class OverlayCardManager(private val context: Context) {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(14).toFloat()
                 setColor(Color.parseColor("#E60B1220"))
-                setStroke(dp(1), Color.parseColor("#6638BDF8"))
+                setStroke(dp(1), Color.parseColor("#66F5B82E"))
             }
             elevation = dp(10).toFloat()
         }
@@ -406,7 +404,7 @@ class OverlayCardManager(private val context: Context) {
             text = "✦  EurekaTV"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor("#F5B82E"))
         }
         val detail = TextView(context).apply {
             text = subtitle
@@ -423,9 +421,7 @@ class OverlayCardManager(private val context: Context) {
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginStart = dp(12)
-            }
+            ).apply { marginStart = dp(12) }
         )
         return row
     }
@@ -468,7 +464,7 @@ class OverlayCardManager(private val context: Context) {
     }
 
     private fun categoryAccentColor(category: String): Int = when (category.uppercase()) {
-        "BEHIND_THE_SCENES" -> Color.parseColor("#A78BFA")
+        "BEHIND_THE_SCENES" -> Color.parseColor("#F5B82E")
         "EASTER_EGG" -> Color.parseColor("#FBBF24")
         "CAST_TRIVIA" -> Color.parseColor("#FB7185")
         "FILMING_LOCATION" -> Color.parseColor("#34D399")

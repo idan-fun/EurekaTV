@@ -15,9 +15,15 @@ import com.eurekatv.app.model.VideoContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.min
 
+data class MediaSessionEvent(
+    val video: VideoContext,
+    val isPlaying: Boolean,
+    val isPaused: Boolean
+)
+
 class MediaSessionTracker(
     private val context: Context,
-    private val onVideoDetected: (VideoContext) -> Unit
+    private val onSessionEvent: (MediaSessionEvent) -> Unit
 ) {
     private val mediaSessionManager =
         context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
@@ -57,8 +63,7 @@ class MediaSessionTracker(
         if (!isStarted) return
         try {
             mediaSessionManager.removeOnActiveSessionsChangedListener(activeSessionsListener)
-        } catch (ignored: Exception) {
-            // Safe cleanup
+        } catch (_: Exception) {
         }
         clearControllerCallbacks()
         isStarted = false
@@ -71,7 +76,7 @@ class MediaSessionTracker(
             val controllers = mediaSessionManager.getActiveSessions(component)
             val active = selectBestController(controllers) ?: return null
             buildVideoContext(active)
-        } catch (se: SecurityException) {
+        } catch (_: SecurityException) {
             null
         }
     }
@@ -81,24 +86,24 @@ class MediaSessionTracker(
         controllers.forEach { controller ->
             val callback = object : MediaController.Callback() {
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
-                    emitIfPlaying(controller)
+                    emitControllerState(controller)
                 }
 
                 override fun onPlaybackStateChanged(state: PlaybackState?) {
-                    emitIfPlaying(controller)
+                    emitControllerState(controller)
                 }
             }
             controller.registerCallback(callback, mainHandler)
             registeredCallbacks[controller] = callback
         }
-        selectBestController(controllers)?.let { emitIfPlaying(it) }
+        selectBestController(controllers)?.let { emitControllerState(it) }
     }
 
     private fun clearControllerCallbacks() {
         registeredCallbacks.forEach { (controller, callback) ->
             try {
                 controller.unregisterCallback(callback)
-            } catch (ignored: Exception) {
+            } catch (_: Exception) {
             }
         }
         registeredCallbacks.clear()
@@ -107,15 +112,25 @@ class MediaSessionTracker(
     private fun selectBestController(controllers: List<MediaController>): MediaController? {
         val valid = controllers.filterNot { MediaFingerprint.isIgnoredPackage(it.packageName) }
         return valid.firstOrNull { isPlayingState(it.playbackState?.state) }
+            ?: valid.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED && it.metadata != null }
             ?: valid.firstOrNull { it.metadata != null }
     }
 
-    private fun emitIfPlaying(controller: MediaController) {
+    private fun emitControllerState(controller: MediaController) {
         if (MediaFingerprint.isIgnoredPackage(controller.packageName)) return
         val state = controller.playbackState?.state
-        if (state != null && !isPlayingState(state)) return
+        val isPlaying = isPlayingState(state)
+        val isPaused = state == PlaybackState.STATE_PAUSED
+        if (!isPlaying && !isPaused) return
+
         val video = buildVideoContext(controller) ?: return
-        onVideoDetected(video)
+        onSessionEvent(
+            MediaSessionEvent(
+                video = video,
+                isPlaying = isPlaying,
+                isPaused = isPaused
+            )
+        )
     }
 
     private fun buildVideoContext(controller: MediaController): VideoContext? {
@@ -152,6 +167,7 @@ class MediaSessionTracker(
 
         val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val position = controller.playbackState?.position ?: -1L
+        val playing = isPlayingState(controller.playbackState?.state)
 
         return VideoContext(
             title = title,
@@ -162,6 +178,7 @@ class MediaSessionTracker(
             sourceAppLabel = appLabel,
             playbackPositionMs = position,
             durationMs = duration,
+            isPlaying = playing,
             artworkJpegBase64 = artworkBase64,
             capturedAtMs = System.currentTimeMillis(),
             fingerprint = MediaFingerprint.build(pkg, title, subtitle, artistOrChannel)

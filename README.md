@@ -5,43 +5,44 @@
 <h1 align="center">EurekaTV</h1>
 
 <p align="center">
-  <strong>A Google TV background overlay app that identifies what you're watching and sparks live AI fun facts &amp; scene insights—without ever stealing your remote focus.</strong>
+  <strong>A Google TV background overlay app that identifies what you're watching and sparks live AI fun facts &amp; scene insights—automatically when you pause or on your chosen timer, with zero Accessibility setup.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk"><strong>Download APK (v1.0.0)</strong></a>
+  <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk"><strong>Download APK (v1.1.0)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://idan-fun.github.io/EurekaTV/"><strong>Live Website &amp; Interactive TV Preview →</strong></a>
 </p>
 
 ---
 
-## Install Directly on Google TV (No ADB Required)
+## Install Directly on Google TV (No ADB, No Accessibility Required)
 
-1. Download **`EurekaTV-v1.0.0-debug.apk`** directly from [GitHub Releases](https://github.com/idan-fun/EurekaTV/releases/latest):
+1. Download **`EurekaTV-debug.apk`** directly from [GitHub Releases](https://github.com/idan-fun/EurekaTV/releases/latest):
    - **Directly on Google TV:** Open the free **Downloader** app (by AFTVnews) on Google TV and paste:
-     `https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk`
-   - **From your phone:** Download the APK and send it to your TV using **Send Files to TV**.
+     `https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk`
+   - **From your phone:** Download the APK and beam it to your TV using **Send Files to TV**.
 2. When prompted, allow **Install unknown apps** and install **EurekaTV**.
-3. Open **EurekaTV**, enable the permissions listed in the Control Center with your TV remote, and try **Demo Mode** right away—or paste your Gemini API key using the **Google TV phone app** remote keyboard.
+3. Open **EurekaTV**, grant **Display over other apps** and **Notification / Media Access** (optional: **Arm Vision**), and try **Demo Mode** right away—or paste your free Gemini API key (`https://aistudio.google.com/api-keys`) using the **Google TV phone app** remote keyboard.
 
-## What EurekaTV Does
+## How EurekaTV Triggers Insights
 
-EurekaTV runs quietly in the background on **Google TV / Android TV**, figures out what movie, TV episode, documentary, or YouTube video is playing on your screen, and slides a sleek, 10-foot-readable insight card into the corner of your screen—powered directly by the **Gemini Interactions API v1** (`gemini-helium` or `gemini-3.5-flash-lite`).
+- **On Pause (default ON):** Press **Pause** on your TV remote anytime while watching a movie, show, or YouTube video to get a fresh, non-repeating trivia card immediately.
+- **Periodic Auto-Insights (configurable):** Choose **Off, Every 1 min, 3 min, 5 min, 10 min, or 15 min** in Settings to surface fresh facts automatically while watching.
+- **On New Video (default ON):** Automatically shows an opening trivia card when a new title or episode begins.
 
-### Hybrid Video Identification
+## Hybrid Video Identification
 
-1. **MediaSession + Artwork (`MediaSessionTracker`)** — Reads real-time title, episode/subtitle, creator/channel, playback position, and poster artwork from active streaming apps (YouTube, Netflix, Disney+, Prime Video, Plex, Kodi, Spotify).
-2. **On-Demand Visual Scene Recognition (`ScreenFrameCapturer`)** — Uses `MediaProjection` to snap a single downscaled frame on demand for Gemini multimodal vision on non-DRM apps (YouTube, Plex, Kodi, browsers, pause menus), releasing the virtual display immediately after each snapshot.
-3. **Automatic DRM Black-Frame Detection (`FrameAnalyzer`)** — Detects `FLAG_SECURE` black frames on DRM-protected apps and seamlessly falls back to MediaSession metadata + artwork without wasting vision tokens.
-4. **Accessibility Fallback & Remote Shortcut (`TvAccessibilityService`)** — Reads visible titles from apps that omit MediaSession metadata and listens for a configurable double-press remote shortcut (default: **Double-press Info**) to fetch a brand-new insight on demand without blocking single-press remote keys.
+1. **MediaSession + Artwork (`MediaSessionTracker`)** — Reads real-time title, episode/subtitle, creator/channel, playback timestamp, play/pause state, and poster artwork from active streaming apps (YouTube, Netflix, Disney+, Prime Video, Plex, Kodi, Spotify).
+2. **On-Demand Visual Scene Recognition (`ScreenFrameCapturer`)** — Uses `MediaProjection` to snap a single downscaled frame for Gemini multimodal vision on non-DRM apps (YouTube, Plex, Kodi, browsers), releasing the virtual display immediately after each snapshot.
+3. **Automatic DRM Black-Frame Detection (`FrameAnalyzer`)** — Detects `FLAG_SECURE` black frames on DRM-protected apps and seamlessly falls back to MediaSession metadata + artwork.
 
 ### Built for 10-Foot Google TV Ergonomics
 
 - **Zero Focus Stealing**: Uses `TYPE_APPLICATION_OVERLAY` with `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE` inside Google TV's 5% overscan-safe margins so playback and D-pad navigation are never interrupted.
-- **No Repeated Trivia**: Tracks previously displayed facts per video fingerprint and instructs Gemini to deliver a completely fresh angle every time you press the remote shortcut.
+- **No Repeated Trivia**: Tracks previously displayed facts per video fingerprint and instructs Gemini to deliver a completely fresh angle each time.
 - **Spoiler-Free Guardrail**: Toggleable prompt protection keeps endings, character deaths, and plot twists out of your trivia cards.
-- **Offline Demo Mode**: Test the floating overlay card on your TV immediately before entering a Gemini API key.
+- **Direct Gemini Interactions API v1**: Calls `gemini-helium` or `gemini-3.5-flash-lite` directly from the TV with `store: false`.
 
 ## Optional: Build From Source & ADB Setup
 

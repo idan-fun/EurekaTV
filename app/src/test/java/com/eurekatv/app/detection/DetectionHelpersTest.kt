@@ -1,6 +1,7 @@
 package com.eurekatv.app.detection
 
 import com.eurekatv.app.ai.DemoInsightProvider
+import com.eurekatv.app.model.PeriodicInsightInterval
 import com.eurekatv.app.model.VideoContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,20 +27,76 @@ class DetectionHelpersTest {
     }
 
     @Test
-    fun `RemoteShortcutDetector fires on double-press within window and respects cooldown`() {
-        val detector = RemoteShortcutDetector(doublePressWindowMs = 500L, triggerCooldownMs = 1_500L)
+    fun `PlaybackTriggerPolicy fires when transitioning from playing to paused with cooldown`() {
+        val policy = PlaybackTriggerPolicy(pauseCooldownMs = 8_000L)
 
-        // First press never triggers
-        assertFalse(detector.onTargetKeyDown(1_000L))
-        // Second press within 500ms triggers
-        assertTrue(detector.onTargetKeyDown(1_300L))
-        // Immediate third press ignored by cooldown
-        assertFalse(detector.onTargetKeyDown(1_550L))
-        // Slow presses beyond window do not trigger
-        assertFalse(detector.onTargetKeyDown(4_000L))
-        assertFalse(detector.onTargetKeyDown(4_800L))
-        // Rapid follow-up triggers cleanly
-        assertTrue(detector.onTargetKeyDown(5_100L))
+        // Pausing without prior playing state does not trigger
+        assertFalse(policy.onPlaybackStateObserved(isPlaying = false, isPaused = true, nowMs = 1_000L))
+
+        // Playing then pausing triggers once
+        assertFalse(policy.onPlaybackStateObserved(isPlaying = true, isPaused = false, nowMs = 2_000L))
+        assertTrue(policy.onPlaybackStateObserved(isPlaying = false, isPaused = true, nowMs = 5_000L))
+
+        // Duplicate paused callback does not re-trigger
+        assertFalse(policy.onPlaybackStateObserved(isPlaying = false, isPaused = true, nowMs = 6_000L))
+
+        // Rapid resume + pause inside cooldown window does not re-trigger
+        assertFalse(policy.onPlaybackStateObserved(isPlaying = true, isPaused = false, nowMs = 7_000L))
+        assertFalse(policy.onPlaybackStateObserved(isPlaying = false, isPaused = true, nowMs = 10_000L))
+
+        // Resume + pause after cooldown window triggers cleanly
+        assertFalse(policy.onPlaybackStateObserved(isPlaying = true, isPaused = false, nowMs = 12_000L))
+        assertTrue(policy.onPlaybackStateObserved(isPlaying = false, isPaused = true, nowMs = 14_000L))
+    }
+
+    @Test
+    fun `PlaybackTriggerPolicy evaluates configurable periodic intervals cleanly`() {
+        val policy = PlaybackTriggerPolicy()
+        val fiveMin = PeriodicInsightInterval.EVERY_5_MIN.intervalMs
+
+        // OFF never fires
+        assertFalse(
+            policy.shouldRunPeriodicInsight(
+                intervalMs = PeriodicInsightInterval.OFF.intervalMs,
+                nowMs = 600_000L,
+                lastInsightAtMs = 100_000L,
+                isPlaying = true,
+                hasVideoOrVisualSource = true
+            )
+        )
+
+        // Before interval has elapsed -> false
+        assertFalse(
+            policy.shouldRunPeriodicInsight(
+                intervalMs = fiveMin,
+                nowMs = 350_000L,
+                lastInsightAtMs = 100_000L,
+                isPlaying = true,
+                hasVideoOrVisualSource = true
+            )
+        )
+
+        // Once interval elapsed while playing -> true
+        assertTrue(
+            policy.shouldRunPeriodicInsight(
+                intervalMs = fiveMin,
+                nowMs = 400_000L,
+                lastInsightAtMs = 100_000L,
+                isPlaying = true,
+                hasVideoOrVisualSource = true
+            )
+        )
+
+        // When paused -> false (pause trigger handles pause state separately)
+        assertFalse(
+            policy.shouldRunPeriodicInsight(
+                intervalMs = fiveMin,
+                nowMs = 500_000L,
+                lastInsightAtMs = 100_000L,
+                isPlaying = false,
+                hasVideoOrVisualSource = true
+            )
+        )
     }
 
     @Test

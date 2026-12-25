@@ -192,13 +192,13 @@ function setAutoCycle(running) {
     autoTimer = null;
   }
   if (running) {
-    autoCycleBtn.textContent = 'Pause Auto-Demo';
+    autoCycleBtn.textContent = 'Pause Periodic Demo';
     autoTimer = window.setInterval(() => {
       const nextIdx = (SCENE_ORDER.indexOf(currentSceneKey) + 1) % SCENE_ORDER.length;
       renderScene(SCENE_ORDER[nextIdx], false);
     }, 8000);
   } else {
-    autoCycleBtn.textContent = 'Play Auto-Demo';
+    autoCycleBtn.textContent = 'Play Periodic Demo';
   }
 }
 
