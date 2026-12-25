@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk"><strong>Download APK (v1.1.0)</strong></a>
+  <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-debug.apk"><strong>Download APK (v1.2.0)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://idan-fun.github.io/EurekaTV/"><strong>Live Website &amp; Interactive TV Preview →</strong></a>
 </p>
@@ -25,11 +25,12 @@
 2. When prompted, allow **Install unknown apps** and install **EurekaTV**.
 3. Open **EurekaTV**, grant **Display over other apps** and **Notification / Media Access** (optional: **Arm Vision**), and try **Demo Mode** right away—or paste your free Gemini API key (`https://aistudio.google.com/api-keys`) using the **Google TV phone app** remote keyboard.
 
-## How EurekaTV Triggers Insights
+## How EurekaTV Triggers Exact-Moment Insights
 
-- **On Pause (default ON):** Press **Pause** on your TV remote anytime while watching a movie, show, or YouTube video to get a fresh, non-repeating trivia card immediately.
+- **Exact Video Timestamp Anchor:** Extrapolates your live second-by-second playback position (`H:MM:SS / Duration` & % progress) so Gemini surfaces trivia about the **exact scene happening right now**, while keeping spoilers strictly after your timestamp hidden.
+- **On Pause (default ON):** Press **Pause** on your TV remote anytime while watching a movie, show, or YouTube video to get a fresh, non-repeating trivia card for that moment.
 - **Periodic Auto-Insights (configurable):** Choose **Off, Every 1 min, 3 min, 5 min, 10 min, or 15 min** in Settings to surface fresh facts automatically while watching.
-- **On New Video (default ON):** Automatically shows an opening trivia card when a new title or episode begins.
+- **Netflix / DRM Support:** Reads MediaSession + active notification extras, preserves bright pause-HUD text over dark DRM layers, and includes a **Now Watching Pin** in the Control Center when Netflix firmware hides titles via DRM (still automatically synced with Netflix's exact live timestamp & Pause events!).
 
 ## Hybrid Video Identification
 

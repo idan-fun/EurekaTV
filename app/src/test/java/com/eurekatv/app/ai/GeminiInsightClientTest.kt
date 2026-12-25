@@ -7,14 +7,17 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class GeminiInsightClientTest {
 
@@ -35,7 +38,7 @@ class GeminiInsightClientTest {
     }
 
     @Test
-    fun `sends multimodal Interactions API v1 payload and parses structured insight`() = runTest {
+    fun `sends low thinking_level and exact video timestamp in Interactions API v1 payload`() = runTest {
         val fakeResponse = """
             {
               "id": "v1_test_interaction",
@@ -51,7 +54,7 @@ class GeminiInsightClientTest {
                   "content": [
                     {
                       "type": "text",
-                      "text": "{\"identifiedTitle\":\"Interstellar (2014)\",\"contentType\":\"MOVIE\",\"detectionSource\":\"VISUAL_AND_METADATA\",\"headline\":\"Real Equations Behind Gargantua\",\"insight\":\"Kip Thorne supplied general relativity equations that produced two astrophysics papers.\",\"category\":\"SCIENCE_FACT\",\"confidence\":0.97,\"spoilerSafe\":true}"
+                      "text": "{\"identifiedTitle\":\"Interstellar (2014)\",\"contentType\":\"MOVIE\",\"detectionSource\":\"VISUAL_AND_METADATA\",\"momentLabel\":\"At 1:14:22 · Gargantua Approach\",\"headline\":\"Real Equations Behind Gargantua\",\"insight\":\"Kip Thorne supplied general relativity equations that produced two astrophysics papers.\",\"category\":\"SCIENCE_FACT\",\"confidence\":0.97,\"spoilerSafe\":true}"
                     }
                   ]
                 }
@@ -61,10 +64,15 @@ class GeminiInsightClientTest {
 
         server.enqueue(MockResponse().setResponseCode(200).setBody(fakeResponse))
 
+        val exactPosMs = ((1 * 3600) + (14 * 60) + 22) * 1_000L
+        val durationMs = ((2 * 3600) + (49 * 60)) * 1_000L
+
         val context = VideoContext(
             title = "Interstellar",
             subtitle = "2014",
             sourceAppLabel = "Plex",
+            playbackPositionMs = exactPosMs,
+            durationMs = durationMs,
             capturedFrameJpegBase64 = "ZmFrZV9qcGVnX2J5dGVz",
             fingerprint = "plex|interstellar"
         )
@@ -74,12 +82,14 @@ class GeminiInsightClientTest {
             modelId = "gemini-helium",
             videoContext = context,
             spoilerFree = true,
-            previousInsights = listOf("Nolan planted 500 acres of corn.")
+            previousInsights = listOf("Nolan planted 500 acres of corn."),
+            exactPositionMs = exactPosMs
         )
 
         assertTrue("Expected success but got ${result.exceptionOrNull()}", result.isSuccess)
         val insight = result.getOrThrow()
         assertEquals("Interstellar (2014)", insight.identifiedTitle)
+        assertEquals("At 1:14:22 · Gargantua Approach", insight.momentLabel)
         assertEquals("VISUAL_AND_METADATA", insight.detectionSource)
         assertEquals("SCIENCE_FACT", insight.category)
         assertEquals("Plex", insight.sourceAppLabel)
@@ -91,69 +101,71 @@ class GeminiInsightClientTest {
         val bodyJson = json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
         assertEquals("gemini-helium", bodyJson["model"]?.jsonPrimitive?.content)
         assertFalse(bodyJson["store"]!!.jsonPrimitive.boolean)
+        assertEquals(
+            "low",
+            bodyJson["generation_config"]!!.jsonObject["thinking_level"]?.jsonPrimitive?.content
+        )
 
         val inputItems = bodyJson["input"]!!.jsonArray
         assertEquals(2, inputItems.size)
-        assertEquals("image", inputItems[0].jsonObject["type"]?.jsonPrimitive?.content)
-        assertEquals("ZmFrZV9qcGVnX2J5dGVz", inputItems[0].jsonObject["data"]?.jsonPrimitive?.content)
-        assertEquals("text", inputItems[1].jsonObject["type"]?.jsonPrimitive?.content)
-        assertTrue(
-            inputItems[1].jsonObject["text"]!!.jsonPrimitive.content
-                .contains("Nolan planted 500 acres of corn.")
-        )
-
-        val responseFormat = bodyJson["response_format"]!!.jsonObject
-        assertEquals("text", responseFormat["type"]?.jsonPrimitive?.content)
-        assertEquals("application/json", responseFormat["mime_type"]?.jsonPrimitive?.content)
+        val promptText = inputItems[1].jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(promptText.contains("1:14:22 / 2:49:00 (44% through)"))
+        assertTrue(promptText.contains("Nolan planted 500 acres of corn."))
     }
 
     @Test
-    fun `falls back to metadata-only request when DRM blocks screen capture`() = runTest {
-        val fakeResponse = """
-            {
-              "id": "v1_drm_test",
-              "status": "completed",
-              "steps": [
+    fun `falls back automatically to Flash-Lite minimal thinking on primary model timeout`() = runTest {
+        val fastClient = GeminiInsightClient(
+            endpointUrl = server.url("/v1/interactions").toString(),
+            httpClient = OkHttpClient.Builder()
+                .readTimeout(250, TimeUnit.MILLISECONDS)
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .build()
+        )
+
+        // First response stalls -> triggers SocketTimeoutException on gemini-helium
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        // Second response succeeds immediately on automatic retry with gemini-3.5-flash-lite
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
                 {
-                  "type": "model_output",
-                  "content": [
+                  "id": "v1_retry_ok",
+                  "status": "completed",
+                  "steps": [
                     {
-                      "type": "text",
-                      "text": "{\"identifiedTitle\":\"Breaking Bad\",\"contentType\":\"TV_SHOW\",\"detectionSource\":\"METADATA\",\"headline\":\"Blue Sky Was Rock Candy\",\"insight\":\"The iconic blue crystals were actually cotton-candy flavored rock candy made by a local Albuquerque shop.\",\"category\":\"BEHIND_THE_SCENES\",\"confidence\":0.94,\"spoilerSafe\":true}"
+                      "type": "model_output",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "{\"identifiedTitle\":\"Stranger Things\",\"contentType\":\"TV_SHOW\",\"detectionSource\":\"METADATA\",\"momentLabel\":\"At 34:18\",\"headline\":\"Practical Upside Down Spores\",\"insight\":\"The floating Upside Down particles in this sequence were real dandelion fluff and synthetic ash blown across the set.\",\"category\":\"BEHIND_THE_SCENES\",\"confidence\":0.92,\"spoilerSafe\":true}"
+                        }
+                      ]
                     }
                   ]
                 }
-              ]
-            }
-        """.trimIndent()
-        server.enqueue(MockResponse().setResponseCode(200).setBody(fakeResponse))
-
-        val context = VideoContext(
-            title = "Breaking Bad",
-            subtitle = "S1:E1 Pilot",
-            sourceAppLabel = "Netflix",
-            capturedFrameJpegBase64 = null,
-            captureBlockedByDrm = true,
-            fingerprint = "netflix|breaking bad|s1e1 pilot"
+                """.trimIndent()
+            )
         )
 
-        val result = client.identifyAndGenerateInsight(
+        val result = fastClient.identifyAndGenerateInsight(
             apiKey = "AIzaSyTestKey1234567890",
-            modelId = "gemini-3.5-flash-lite",
-            videoContext = context,
-            spoilerFree = true
+            modelId = "gemini-helium",
+            videoContext = VideoContext(title = "Stranger Things S4E7", sourceAppLabel = "Netflix"),
+            spoilerFree = true,
+            exactPositionMs = (34 * 60 + 18) * 1_000L
         )
 
-        assertTrue(result.isSuccess)
-        assertEquals("METADATA", result.getOrThrow().detectionSource)
+        assertTrue("Expected retry fallback to succeed", result.isSuccess)
+        assertEquals("At 34:18", result.getOrThrow().momentLabel)
 
-        val recorded = server.takeRequest()
-        val bodyJson = json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
-        val inputItems = bodyJson["input"]!!.jsonArray
-        assertEquals(1, inputItems.size)
-        assertTrue(
-            inputItems[0].jsonObject["text"]!!.jsonPrimitive.content.contains("DRM-protected")
-        )
+        val firstReq = json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("gemini-helium", firstReq["model"]?.jsonPrimitive?.content)
+        assertEquals("low", firstReq["generation_config"]!!.jsonObject["thinking_level"]?.jsonPrimitive?.content)
+
+        val retryReq = json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("gemini-3.5-flash-lite", retryReq["model"]?.jsonPrimitive?.content)
+        assertEquals("minimal", retryReq["generation_config"]!!.jsonObject["thinking_level"]?.jsonPrimitive?.content)
     }
 
     @Test

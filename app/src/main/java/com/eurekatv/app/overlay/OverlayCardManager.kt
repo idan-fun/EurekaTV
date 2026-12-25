@@ -50,7 +50,7 @@ class OverlayCardManager(private val context: Context) {
             val card = buildLoadingView(subtitle)
             attachView(card, corner, widthDp = 340)
             animateIn(card, corner)
-            scheduleDismiss(durationMs = 20_000L, progressBar = null)
+            scheduleDismiss(durationMs = 65_000L, progressBar = null)
         }
     }
 
@@ -281,6 +281,10 @@ class OverlayCardManager(private val context: Context) {
 
         val titleLine = buildString {
             append(insight.identifiedTitle)
+            if (insight.momentLabel.isNotBlank()) {
+                append("  ·  ")
+                append(insight.momentLabel)
+            }
             if (insight.sourceAppLabel.isNotBlank()) {
                 append("  ·  ")
                 append(insight.sourceAppLabel)

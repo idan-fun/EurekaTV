@@ -235,8 +235,8 @@ class ScreenFrameCapturer(
 
     companion object {
         private const val TAG = "ScreenFrameCapturer"
-        private const val MAX_CAPTURE_WIDTH = 960
-        private const val JPEG_QUALITY = 78
-        private const val CAPTURE_TIMEOUT_MS = 2_500L
+        private const val MAX_CAPTURE_WIDTH = 720
+        private const val JPEG_QUALITY = 72
+        private const val CAPTURE_TIMEOUT_MS = 1_800L
     }
 }

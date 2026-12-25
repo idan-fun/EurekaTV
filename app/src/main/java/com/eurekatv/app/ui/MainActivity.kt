@@ -142,6 +142,16 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleBootStart = { enabled ->
                         lifecycleScope.launch { settingsRepository.setAutoStartOnBoot(enabled) }
+                    },
+                    onSetPinnedTitle = { title ->
+                        lifecycleScope.launch {
+                            settingsRepository.setManualPinnedTitle(title)
+                            bannerNotice = if (title.trim().isNotBlank()) {
+                                "Pinned \"${title.trim()}\" — EurekaTV will pair it with your live Netflix/TV timestamp!"
+                            } else {
+                                "Cleared pinned title; using automatic detection."
+                            }
+                        }
                     }
                 )
             }

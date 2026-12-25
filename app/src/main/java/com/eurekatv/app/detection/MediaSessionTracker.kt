@@ -9,6 +9,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import com.eurekatv.app.model.VideoContext
@@ -112,7 +113,7 @@ class MediaSessionTracker(
     private fun selectBestController(controllers: List<MediaController>): MediaController? {
         val valid = controllers.filterNot { MediaFingerprint.isIgnoredPackage(it.packageName) }
         return valid.firstOrNull { isPlayingState(it.playbackState?.state) }
-            ?: valid.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED && it.metadata != null }
+            ?: valid.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED }
             ?: valid.firstOrNull { it.metadata != null }
     }
 
@@ -123,7 +124,7 @@ class MediaSessionTracker(
         val isPaused = state == PlaybackState.STATE_PAUSED
         if (!isPlaying && !isPaused) return
 
-        val video = buildVideoContext(controller) ?: return
+        val video = buildVideoContext(controller)
         onSessionEvent(
             MediaSessionEvent(
                 video = video,
@@ -133,41 +134,85 @@ class MediaSessionTracker(
         )
     }
 
-    private fun buildVideoContext(controller: MediaController): VideoContext? {
-        val meta = controller.metadata ?: return null
-        val title = firstNonBlank(
-            meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
-            meta.getString(MediaMetadata.METADATA_KEY_TITLE)
+    /**
+     * Builds a VideoContext even when a streaming app (notably Netflix Android TV)
+     * hides MediaMetadata while still publishing PlaybackState position, duration, and pause/play.
+     */
+    private fun buildVideoContext(controller: MediaController): VideoContext {
+        val pkg = controller.packageName.orEmpty()
+        val appLabel = resolveAppLabel(pkg)
+        val meta = controller.metadata
+        val desc = meta?.description
+        val notifHint = TvMediaNotificationListener.findMediaHintForPackage(pkg)
+
+        var title = firstNonBlank(
+            meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+            meta?.getString(MediaMetadata.METADATA_KEY_TITLE),
+            desc?.title?.toString(),
+            notifHint?.title
         )
         val subtitle = firstNonBlank(
-            meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
-            meta.getString(MediaMetadata.METADATA_KEY_ALBUM)
+            meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
+            meta?.getString(MediaMetadata.METADATA_KEY_ALBUM),
+            desc?.subtitle?.toString(),
+            notifHint?.subtitle
         )
         val artistOrChannel = firstNonBlank(
-            meta.getString(MediaMetadata.METADATA_KEY_ARTIST),
-            meta.getString(MediaMetadata.METADATA_KEY_AUTHOR),
-            meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
-            meta.getString(MediaMetadata.METADATA_KEY_WRITER)
+            meta?.getString(MediaMetadata.METADATA_KEY_ARTIST),
+            meta?.getString(MediaMetadata.METADATA_KEY_AUTHOR),
+            meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
+            meta?.getString(MediaMetadata.METADATA_KEY_WRITER)
         )
         val description = firstNonBlank(
-            meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION),
-            meta.getString(MediaMetadata.METADATA_KEY_GENRE)
+            meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION),
+            desc?.description?.toString(),
+            meta?.getString(MediaMetadata.METADATA_KEY_GENRE),
+            notifHint?.description
         )
 
-        if (MediaFingerprint.isGenericUiText(title) && description.isBlank()) {
-            return null
+        // Scan any extra custom MediaMetadata string keys if title is still blank
+        if (title.isBlank() && meta != null) {
+            val extraStrings = meta.keySet().orEmpty()
+                .mapNotNull { key ->
+                    try {
+                        meta.getString(key)?.trim()
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                .filter { it.length in 2..140 && !MediaFingerprint.isGenericUiText(it) }
+            if (extraStrings.isNotEmpty()) {
+                title = extraStrings.first()
+            }
         }
 
-        val pkg = controller.packageName ?: ""
-        val appLabel = resolveAppLabel(pkg)
-        val artworkBitmap = meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        val artworkBase64 = artworkBitmap?.let { encodeResizedJpeg(it, maxDim = 512, quality = 75) }
+        if (MediaFingerprint.isGenericUiText(title)) {
+            title = ""
+        }
 
-        val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION)
-        val position = controller.playbackState?.position ?: -1L
-        val playing = isPlayingState(controller.playbackState?.state)
+        val artworkBitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: desc?.iconBitmap
+        val artworkBase64 = artworkBitmap?.let { encodeResizedJpeg(it, maxDim = 512, quality = 72) }
+
+        val duration = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0L } ?: -1L
+        val playbackState = controller.playbackState
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val exactPosition = PlaybackPositionCalculator.computeExactPositionMs(
+            state = playbackState,
+            durationMs = duration,
+            nowElapsedRealtimeMs = nowElapsed
+        )
+        val playing = isPlayingState(playbackState?.state)
+        val speed = playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1.0f
+
+        val fingerprint = if (title.isNotBlank() || subtitle.isNotBlank()) {
+            MediaFingerprint.build(pkg, title, subtitle, artistOrChannel)
+        } else {
+            // Keep a package-level fingerprint so pause/periodic triggers still operate on DRM apps
+            MediaFingerprint.build(pkg, appLabel)
+        }
 
         return VideoContext(
             title = title,
@@ -176,12 +221,14 @@ class MediaSessionTracker(
             description = description,
             sourcePackage = pkg,
             sourceAppLabel = appLabel,
-            playbackPositionMs = position,
+            playbackPositionMs = exactPosition,
+            positionUpdatedAtElapsedMs = nowElapsed,
+            playbackSpeed = speed,
             durationMs = duration,
             isPlaying = playing,
             artworkJpegBase64 = artworkBase64,
             capturedAtMs = System.currentTimeMillis(),
-            fingerprint = MediaFingerprint.build(pkg, title, subtitle, artistOrChannel)
+            fingerprint = fingerprint
         )
     }
 

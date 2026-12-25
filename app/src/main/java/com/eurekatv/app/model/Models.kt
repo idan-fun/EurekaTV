@@ -1,5 +1,6 @@
 package com.eurekatv.app.model
 
+import com.eurekatv.app.detection.PlaybackPositionCalculator
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -33,12 +34,12 @@ enum class GeminiModelOption(val modelId: String, val displayName: String, val d
     GEMINI_HELIUM(
         modelId = "gemini-helium",
         displayName = "Gemini Helium (Recommended)",
-        description = "Fast, high-accuracy multimodal scene & trivia identification"
+        description = "Fast, high-accuracy multimodal scene & moment trivia (low thinking)"
     ),
     GEMINI_FLASH_LITE(
         modelId = "gemini-3.5-flash-lite",
-        displayName = "Gemini 3.5 Flash-Lite",
-        description = "Ultra-fast, lowest-cost model for frequent scene checks"
+        displayName = "Gemini 3.5 Flash-Lite (Fastest)",
+        description = "Lowest latency (~1-2s) for instant pause & periodic insights"
     );
 
     companion object {
@@ -59,7 +60,8 @@ data class AppSettings(
     val spoilerFreeMode: Boolean = true,
     val overlayCorner: OverlayCorner = OverlayCorner.TOP_RIGHT,
     val displayDurationSec: Int = 12,
-    val autoStartOnBoot: Boolean = false
+    val autoStartOnBoot: Boolean = false,
+    val manualPinnedTitle: String = ""
 ) {
     val hasValidApiKey: Boolean
         get() = geminiApiKey.trim().length >= 16
@@ -76,6 +78,8 @@ data class VideoContext(
     val sourcePackage: String = "",
     val sourceAppLabel: String = "",
     val playbackPositionMs: Long = -1L,
+    val positionUpdatedAtElapsedMs: Long = -1L,
+    val playbackSpeed: Float = 1.0f,
     val durationMs: Long = -1L,
     val isPlaying: Boolean = true,
     val artworkJpegBase64: String? = null,
@@ -89,6 +93,21 @@ data class VideoContext(
 
     val hasAnyVisual: Boolean
         get() = !capturedFrameJpegBase64.isNullOrBlank() || !artworkJpegBase64.isNullOrBlank()
+
+    fun currentPlaybackPositionMs(nowElapsedRealtimeMs: Long): Long =
+        PlaybackPositionCalculator.computeExactPositionMs(
+            basePositionMs = playbackPositionMs,
+            lastPositionUpdateElapsedMs = positionUpdatedAtElapsedMs,
+            playbackSpeed = playbackSpeed,
+            isPlaying = isPlaying,
+            durationMs = durationMs,
+            nowElapsedRealtimeMs = nowElapsedRealtimeMs
+        )
+
+    fun formattedTimestamp(nowElapsedRealtimeMs: Long): String {
+        val exact = currentPlaybackPositionMs(nowElapsedRealtimeMs)
+        return PlaybackPositionCalculator.formatTimestamp(exact)
+    }
 
     val displayLabel: String
         get() = buildString {
@@ -108,6 +127,7 @@ data class VideoInsight(
     val identifiedTitle: String,
     val contentType: String = "VIDEO",
     val detectionSource: String = "METADATA",
+    val momentLabel: String = "",
     val headline: String,
     val insight: String,
     val category: String = "FUN_FACT",

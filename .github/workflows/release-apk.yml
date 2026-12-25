@@ -57,10 +57,9 @@ jobs:
           3. Launch **EurekaTV**, grant **Display over other apps** + **Notification / Media Access** (optional: **Arm Vision**), and paste your Gemini API key with the **Google TV phone app** keyboard—or test **Demo Mode** right away.
 
           ### What's New in ${TAG}
-          - **Removed Accessibility Service:** No more Android 13/14/15 sideload "Restricted settings" Accessibility friction!
-          - **Pause-to-Insight Trigger:** Press **Pause** on your TV remote anytime during a movie, show, or YouTube video to automatically pop up a fresh trivia card.
-          - **Configurable Periodic Auto-Insights:** Choose **Off, Every 1 min, 3 min, 5 min, 10 min, or 15 min** in Settings to receive periodic non-repeating insights while watching.
-          - **Hybrid Detection & Gemini Interactions API v1:** MediaSession metadata + artwork (DRM-safe) combined with optional on-demand \`MediaProjection\` visual capture and automatic \`FLAG_SECURE\` black-frame fallback.
+          - **Exact-Moment Insights:** Live playback position extrapolation computes your exact timestamp & percentage through the movie/episode (\`H:MM:SS / Duration\`) and anchors Gemini's trivia specifically to what is happening right at that moment (with spoiler protection for everything *after* your timestamp).
+          - **Timeout Fix & Faster Responses:** Sets \`generation_config.thinking_level\` (\`low\` on \`gemini-helium\`, \`minimal\` on \`gemini-3.5-flash-lite\`), extends HTTP read timeout to 60s, and automatically falls back to \`gemini-3.5-flash-lite\` on timeout.
+          - **Netflix & DRM Improvements:** Tracks Netflix playback state, exact timestamps, and Pause events even when Netflix hides \`MediaMetadata\`, preserves bright pause-HUD text over dark DRM layers, reads active notification hints, and adds a **Now Watching Pin** in the Control Center for strict DRM firmware.
           EOF
 
           gh release create "${TAG}" "${VERSIONED_APK}" "${LATEST_APK}" \

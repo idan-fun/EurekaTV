@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -22,8 +23,10 @@ import com.eurekatv.app.capture.FrameCaptureResult
 import com.eurekatv.app.capture.ScreenFrameCapturer
 import com.eurekatv.app.data.ServiceStateStore
 import com.eurekatv.app.data.SettingsRepository
+import com.eurekatv.app.detection.MediaFingerprint
 import com.eurekatv.app.detection.MediaSessionEvent
 import com.eurekatv.app.detection.MediaSessionTracker
+import com.eurekatv.app.detection.PlaybackPositionCalculator
 import com.eurekatv.app.detection.PlaybackTriggerPolicy
 import com.eurekatv.app.detection.TvMediaNotificationListener
 import com.eurekatv.app.model.AppSettings
@@ -41,9 +44,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Foreground background service that watches Google TV playback via MediaSession and optional
- * MediaProjection snapshots, surfacing non-focusable Gemini insight cards automatically on:
+ * MediaProjection snapshots, surfacing moment-specific Gemini insight cards automatically on:
  *  1) Content changes (new video/episode starts),
- *  2) Pausing playback, and
+ *  2) Pausing playback (anchored to exact current timestamp), and
  *  3) Configurable periodic intervals while watching.
  */
 class OverlayInsightService : LifecycleService() {
@@ -120,7 +123,6 @@ class OverlayInsightService : LifecycleService() {
                     intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
                 }
                 if (resultCode != Int.MIN_VALUE && projectionData != null) {
-                    // Android 14+ requires foreground service type MEDIA_PROJECTION BEFORE getMediaProjection()
                     startAsForeground(withMediaProjection = true)
                     val armed = screenFrameCapturer.arm(resultCode, projectionData)
                     ServiceStateStore.setVisualCaptureArmed(armed)
@@ -191,11 +193,11 @@ class OverlayInsightService : LifecycleService() {
                     ServiceStateStore.setActiveVideo(freshVideo)
                 }
 
-                val hasVideoOrVision = (latestVideoContext?.hasMetadata == true) ||
+                val hasMetadataOrPin = (latestVideoContext?.hasMetadata == true) ||
+                    settings.manualPinnedTitle.isNotBlank()
+                val hasVideoOrVision = hasMetadataOrPin ||
                     (settings.visualCaptureEnabled && screenFrameCapturer.isArmed)
 
-                // If visual capture is armed without MediaSession metadata (e.g. HDMI/unlisted app),
-                // allow periodic visual insights even when MediaSession isn't reporting playback.
                 val effectivelyPlaying = isPlaybackCurrentlyPlaying ||
                     (latestVideoContext == null && settings.visualCaptureEnabled && screenFrameCapturer.isArmed)
 
@@ -241,23 +243,42 @@ class OverlayInsightService : LifecycleService() {
         if (pausedFromPlaying && currentSettings.showInsightOnPause) {
             debounceJob?.cancel()
             lastInsightShownAtMs = now
+            val ts = PlaybackPositionCalculator.formatTimestamp(
+                video.currentPlaybackPositionMs(SystemClock.elapsedRealtime())
+            )
+            val label = video.title.ifBlank {
+                currentSettings.manualPinnedTitle.ifBlank { video.sourceAppLabel.ifBlank { "this scene" } }
+            }
+            val msg = if (ts.isNotBlank()) {
+                "Paused at $ts · Finding insight for $label..."
+            } else {
+                "Paused · Finding a fresh insight for $label..."
+            }
             runInsightPipeline(
                 baseContext = video,
                 showLoadingBanner = true,
-                customLoadingMessage = "Paused · Finding a fresh insight for ${video.title.ifBlank { "this scene" }}..."
+                customLoadingMessage = msg
             )
             return
         }
 
         if (!event.isPlaying) return
         if (!currentSettings.autoPopupOnContentChange) return
-        if (video.fingerprint.isBlank() || video.fingerprint == lastAutoTriggeredFingerprint) return
+        // Only auto-pop on content change when we actually have a real title or pinned title
+        val effectiveTitle = video.title.ifBlank { currentSettings.manualPinnedTitle }
+        if (effectiveTitle.isBlank()) return
+        val effectiveFingerprint = if (video.title.isNotBlank()) {
+            video.fingerprint
+        } else {
+            MediaFingerprint.build(video.sourcePackage, effectiveTitle)
+        }
+        if (effectiveFingerprint.isBlank() || effectiveFingerprint == lastAutoTriggeredFingerprint) return
 
         debounceJob?.cancel()
         debounceJob = lifecycleScope.launch {
             delay(CONTENT_CHANGE_DEBOUNCE_MS)
-            if (video.fingerprint == lastAutoTriggeredFingerprint) return@launch
-            lastAutoTriggeredFingerprint = video.fingerprint
+            if (effectiveFingerprint == lastAutoTriggeredFingerprint) return@launch
+            lastAutoTriggeredFingerprint = effectiveFingerprint
             lastInsightShownAtMs = System.currentTimeMillis()
             runInsightPipeline(
                 baseContext = video,
@@ -329,23 +350,43 @@ class OverlayInsightService : LifecycleService() {
                 return@launch
             }
 
+            // Merge manual pinned title when DRM apps (like Netflix) hide MediaMetadata title
+            var enrichedContext = if (!baseContext.hasMetadata && settings.manualPinnedTitle.isNotBlank()) {
+                val pinned = settings.manualPinnedTitle
+                baseContext.copy(
+                    title = pinned,
+                    fingerprint = MediaFingerprint.build(baseContext.sourcePackage, pinned)
+                )
+            } else {
+                baseContext
+            }
+
+            val exactPositionMs = enrichedContext.currentPlaybackPositionMs(SystemClock.elapsedRealtime())
+            val formattedTime = PlaybackPositionCalculator.formatTimestamp(exactPositionMs)
+
             if (showLoadingBanner) {
                 overlayCardManager.showAnalyzing(
                     corner = settings.overlayCorner,
-                    subtitle = customLoadingMessage ?: if (baseContext.hasMetadata) {
-                        "Finding a fresh insight for ${baseContext.title}..."
-                    } else {
-                        "Scanning TV screen to identify what's playing..."
+                    subtitle = customLoadingMessage ?: when {
+                        enrichedContext.hasMetadata && formattedTime.isNotBlank() ->
+                            "Finding insight for ${enrichedContext.title} at $formattedTime..."
+                        enrichedContext.hasMetadata ->
+                            "Finding a fresh insight for ${enrichedContext.title}..."
+                        else ->
+                            "Scanning TV screen to identify what's playing..."
                     }
                 )
             }
 
             ServiceStateStore.setStatus(
                 ServiceStatus.ANALYZING,
-                "Analyzing ${baseContext.displayLabel}..."
+                if (formattedTime.isNotBlank()) {
+                    "Analyzing ${enrichedContext.displayLabel} at $formattedTime..."
+                } else {
+                    "Analyzing ${enrichedContext.displayLabel}..."
+                }
             )
 
-            var enrichedContext = baseContext
             if (settings.visualCaptureEnabled && screenFrameCapturer.isArmed && !settings.effectiveDemoMode) {
                 when (val capture = screenFrameCapturer.captureSingleFrame()) {
                     is FrameCaptureResult.Captured -> {
@@ -364,7 +405,7 @@ class OverlayInsightService : LifecycleService() {
 
                     FrameCaptureResult.NotArmed,
                     is FrameCaptureResult.Failed -> {
-                        // Fall back cleanly to metadata/artwork
+                        // Fall back cleanly to metadata/artwork + exact timestamp
                     }
                 }
             }
@@ -375,6 +416,13 @@ class OverlayInsightService : LifecycleService() {
             if (settings.effectiveDemoMode) {
                 if (showLoadingBanner) delay(450L)
                 val demoInsight = demoProvider.generateDemoInsight(enrichedContext, priorList)
+                    .let { ins ->
+                        if (formattedTime.isNotBlank() && ins.momentLabel.isBlank()) {
+                            ins.copy(momentLabel = "At $formattedTime")
+                        } else {
+                            ins
+                        }
+                    }
                 priorList.add(demoInsight.insight)
                 lastInsightShownAtMs = System.currentTimeMillis()
                 ServiceStateStore.recordInsight(demoInsight)
@@ -389,14 +437,17 @@ class OverlayInsightService : LifecycleService() {
             }
 
             if (!enrichedContext.hasMetadata && !enrichedContext.hasAnyVisual) {
-                val msg = if (enrichedContext.captureBlockedByDrm) {
-                    "Video is DRM-protected and no MediaSession title was detected. Enable Notification / Media Access."
+                val appName = enrichedContext.sourceAppLabel.ifBlank { "This app" }
+                val msg = if (enrichedContext.captureBlockedByDrm ||
+                    enrichedContext.sourcePackage.contains("netflix", ignoreCase = true)
+                ) {
+                    "$appName hides its title via DRM. Open EurekaTV and pin what you're watching—we'll pair it with your exact live timestamp ($formattedTime)!"
                 } else {
-                    "No active video title or screen frame found. Enable Media Access or Visual Capture."
+                    "No video title or screen frame found. Enable Media Access, Arm Vision, or pin the title in EurekaTV."
                 }
                 ServiceStateStore.setStatus(ServiceStatus.WATCHING, msg)
                 if (showLoadingBanner) {
-                    overlayCardManager.showError("Nothing Detected Yet", msg, settings.overlayCorner)
+                    overlayCardManager.showError("Title Hidden by DRM", msg, settings.overlayCorner)
                 }
                 return@launch
             }
@@ -406,7 +457,8 @@ class OverlayInsightService : LifecycleService() {
                 modelId = settings.modelId,
                 videoContext = enrichedContext,
                 spoilerFree = settings.spoilerFreeMode,
-                previousInsights = priorList
+                previousInsights = priorList,
+                exactPositionMs = exactPositionMs
             )
 
             result.fold(
@@ -487,9 +539,9 @@ class OverlayInsightService : LifecycleService() {
         )
 
         val contentText = if (withMediaProjection) {
-            "Active · Visual capture + Pause & timed insights ready"
+            "Active · Visual capture + exact-moment Pause & timed insights"
         } else {
-            "Active · Pause video or wait for timed insights"
+            "Active · Pause video or wait for timed moment insights"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)

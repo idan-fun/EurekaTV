@@ -115,4 +115,32 @@ class DetectionHelpersTest {
         assertNotEquals(second.insight, third.insight)
         assertNotEquals(first.insight, third.insight)
     }
+
+    @Test
+    fun `PlaybackPositionCalculator extrapolates exact live playback time and formats progress`() {
+        val durationMs = 3_600_000L // 1 hour
+
+        // Playing at 1x speed: 120s elapsed since last update at 600s -> 720s (12:00)
+        val livePos = PlaybackPositionCalculator.computeExactPositionMs(
+            basePositionMs = 600_000L,
+            lastPositionUpdateElapsedMs = 10_000L,
+            playbackSpeed = 1.0f,
+            isPlaying = true,
+            durationMs = durationMs,
+            nowElapsedRealtimeMs = 130_000L
+        )
+        assertEquals(720_000L, livePos)
+        assertEquals("12:00 / 1:00:00 (20% through)", PlaybackPositionCalculator.formatMomentSummary(livePos, durationMs))
+
+        // Paused: position stays frozen at basePositionMs even as wall clock advances
+        val pausedPos = PlaybackPositionCalculator.computeExactPositionMs(
+            basePositionMs = 720_000L,
+            lastPositionUpdateElapsedMs = 130_000L,
+            playbackSpeed = 1.0f,
+            isPlaying = false,
+            durationMs = durationMs,
+            nowElapsedRealtimeMs = 500_000L
+        )
+        assertEquals(720_000L, pausedPos)
+    }
 }

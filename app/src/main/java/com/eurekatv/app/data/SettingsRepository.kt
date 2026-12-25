@@ -34,6 +34,7 @@ class SettingsRepository(private val context: Context) {
         val OVERLAY_CORNER = stringPreferencesKey("overlay_corner")
         val DISPLAY_DURATION_SEC = intPreferencesKey("display_duration_sec")
         val AUTO_START_BOOT = booleanPreferencesKey("auto_start_on_boot")
+        val MANUAL_PINNED_TITLE = stringPreferencesKey("manual_pinned_title")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -52,7 +53,8 @@ class SettingsRepository(private val context: Context) {
                 ?.let { name -> OverlayCorner.entries.firstOrNull { it.name == name } }
                 ?: OverlayCorner.TOP_RIGHT,
             displayDurationSec = (prefs[Keys.DISPLAY_DURATION_SEC] ?: 12).coerceIn(5, 30),
-            autoStartOnBoot = prefs[Keys.AUTO_START_BOOT] ?: false
+            autoStartOnBoot = prefs[Keys.AUTO_START_BOOT] ?: false,
+            manualPinnedTitle = prefs[Keys.MANUAL_PINNED_TITLE] ?: ""
         )
     }
 
@@ -125,6 +127,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAutoStartOnBoot(enabled: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.AUTO_START_BOOT] = enabled
+        }
+    }
+
+    suspend fun setManualPinnedTitle(title: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.MANUAL_PINNED_TITLE] = title.trim()
         }
     }
 }

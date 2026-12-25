@@ -99,7 +99,8 @@ fun DashboardScreen(
     onToggleSpoilerFree: (Boolean) -> Unit,
     onSelectCorner: (OverlayCorner) -> Unit,
     onSelectDuration: (Int) -> Unit,
-    onToggleBootStart: (Boolean) -> Unit
+    onToggleBootStart: (Boolean) -> Unit,
+    onSetPinnedTitle: (String) -> Unit
 ) {
     var activeTab by remember { mutableStateOf(DashboardTab.CONTROL) }
 
@@ -150,7 +151,8 @@ fun DashboardScreen(
                     onRequestNotificationAccess = onRequestNotificationAccess,
                     onArmVisualCapture = onArmVisualCapture,
                     onTriggerAnalyzeNow = onTriggerAnalyzeNow,
-                    onSimulateDemoOverlay = onSimulateDemoOverlay
+                    onSimulateDemoOverlay = onSimulateDemoOverlay,
+                    onSetPinnedTitle = onSetPinnedTitle
                 )
 
                 DashboardTab.HISTORY -> HistoryPane(
@@ -350,8 +352,13 @@ private fun ControlCenterPane(
     onRequestNotificationAccess: () -> Unit,
     onArmVisualCapture: () -> Unit,
     onTriggerAnalyzeNow: () -> Unit,
-    onSimulateDemoOverlay: () -> Unit
+    onSimulateDemoOverlay: () -> Unit,
+    onSetPinnedTitle: (String) -> Unit
 ) {
+    var pinnedDraft by remember(settings.manualPinnedTitle) {
+        mutableStateOf(settings.manualPinnedTitle)
+    }
+
     val activeTriggerSummary = buildList {
         if (settings.autoPopupOnContentChange) add("on new video")
         if (settings.showInsightOnPause) add("when paused")
@@ -381,7 +388,7 @@ private fun ControlCenterPane(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Automatically identifies what's playing on Google TV and floats non-intrusive trivia cards in the ${settings.overlayCorner.label.lowercase()} corner ($activeTriggerSummary)—no Accessibility service required.",
+                        text = "Automatically identifies what's playing on Google TV and floats exact-moment trivia cards in the ${settings.overlayCorner.label.lowercase()} corner ($activeTriggerSummary).",
                         color = EurekaTvColors.TextSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
@@ -448,7 +455,7 @@ private fun ControlCenterPane(
 
                     PermissionRow(
                         title = "2. Notification / MediaSession Access (Recommended)",
-                        subtitle = "Reads active video titles, episodes, channels, artwork, and pause/play state—enabling automatic pause insights even on DRM streams.",
+                        subtitle = "Reads active video titles, exact playback timestamps, artwork, and pause/play state across streaming apps.",
                         granted = permissions.notificationAccessGranted,
                         actionLabel = if (permissions.notificationAccessGranted) "Connected" else "Enable Media",
                         onClick = onRequestNotificationAccess
@@ -456,11 +463,70 @@ private fun ControlCenterPane(
 
                     PermissionRow(
                         title = "3. Visual Scene Recognition (Optional — MediaProjection)",
-                        subtitle = "Captures an on-demand snapshot for Gemini vision on non-DRM apps (YouTube, Plex, Kodi). DRM apps automatically fall back to metadata.",
+                        subtitle = "Captures an on-demand snapshot for Gemini vision on non-DRM apps and readable pause HUDs.",
                         granted = permissions.visualCaptureArmed,
                         actionLabel = if (permissions.visualCaptureArmed) "Armed" else "Arm Vision",
                         onClick = onArmVisualCapture
                     )
+                }
+            }
+        }
+
+        // Netflix / DRM Title Pin Fallback
+        item {
+            Surface(
+                color = EurekaTvColors.Surface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, EurekaTvColors.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Now Watching Pin (For Netflix / DRM Apps)",
+                        color = EurekaTvColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Netflix hides video titles and blocks screenshots via DRM on many Google TV devices, but still shares your exact playback time & Pause state. Pin the title here (e.g. \"Stranger Things S4E7\") to get exact-moment insights every time you pause Netflix.",
+                        color = EurekaTvColors.TextSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    )
+                    OutlinedTextField(
+                        value = pinnedDraft,
+                        onValueChange = { pinnedDraft = it },
+                        singleLine = true,
+                        label = { Text("Movie or Show + Episode (optional override)") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = EurekaTvColors.FocusRing,
+                            unfocusedBorderColor = EurekaTvColors.Border,
+                            focusedTextColor = EurekaTvColors.TextPrimary,
+                            unfocusedTextColor = EurekaTvColors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TvPrimaryButton(
+                            label = "Pin Title",
+                            icon = null,
+                            containerColor = EurekaTvColors.AccentIndigo,
+                            onClick = { onSetPinnedTitle(pinnedDraft) }
+                        )
+                        if (settings.manualPinnedTitle.isNotBlank()) {
+                            TvSecondaryButton(
+                                label = "Clear Pin",
+                                icon = null,
+                                onClick = {
+                                    pinnedDraft = ""
+                                    onSetPinnedTitle("")
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -490,8 +556,14 @@ private fun ControlCenterPane(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         val active = liveState.activeVideo
+                        val effectiveLabel = when {
+                            active != null && active.hasMetadata -> active.displayLabel
+                            settings.manualPinnedTitle.isNotBlank() -> "${settings.manualPinnedTitle} (Pinned)"
+                            active != null -> "${active.sourceAppLabel.ifBlank { "Streaming App" }} (Title hidden by DRM)"
+                            else -> "No active video detected yet"
+                        }
                         Text(
-                            text = active?.displayLabel ?: "No active video detected yet",
+                            text = effectiveLabel,
                             color = EurekaTvColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -499,10 +571,22 @@ private fun ControlCenterPane(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val posText = active?.let {
+                            val ts = com.eurekatv.app.detection.PlaybackPositionCalculator.formatMomentSummary(
+                                positionMs = it.playbackPositionMs,
+                                durationMs = it.durationMs
+                            )
+                            buildString {
+                                append("App: ")
+                                append(it.sourceAppLabel.ifBlank { it.sourcePackage.ifBlank { "Unknown" } })
+                                if (ts.isNotBlank()) {
+                                    append("  ·  ")
+                                    append(ts)
+                                }
+                            }
+                        } ?: "Play or pause any video in YouTube, Netflix, or Plex—or press 'Test Floating Card'."
                         Text(
-                            text = active?.let {
-                                "App: ${it.sourceAppLabel.ifBlank { it.sourcePackage.ifBlank { "Unknown" } }}"
-                            } ?: "Play or pause any video in YouTube, Netflix, or Plex—or press 'Test Floating Card'.",
+                            text = posText,
                             color = EurekaTvColors.TextSecondary,
                             fontSize = 13.sp
                         )
@@ -544,6 +628,13 @@ private fun ControlCenterPane(
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                            if (latest.momentLabel.isNotBlank()) {
+                                Text(
+                                    text = "${latest.identifiedTitle} · ${latest.momentLabel}",
+                                    color = EurekaTvColors.AccentCyan,
+                                    fontSize = 12.sp
+                                )
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = latest.insight,
