@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EurekaTV — Live AI Trivia &amp; Scene Insights for Google TV</title>
+  <meta name="description" content="EurekaTV runs quietly in the background on Google TV, identifies the movie, show, or YouTube video playing on screen, and floats crisp AI fun facts without stealing remote focus.">
+  <meta property="og:title" content="EurekaTV — Live AI Trivia &amp; Scene Insights for Google TV">
+  <meta property="og:description" content="Background Google TV overlay powered by Gemini that turns every watch party into an aha! moment.">
+  <meta property="og:image" content="https://idan-fun.github.io/EurekaTV/assets/eurekatv-banner.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" id="brand-home-link">
+        <picture>
+          <source srcset="assets/eurekatv-logo.webp" type="image/webp">
+          <img src="assets/eurekatv-logo.png" alt="" width="36" height="36" class="brand-mark">
+        </picture>
+        <span class="brand-name">Eureka<span class="brand-accent">TV</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a href="#demo">Live Demo</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#install">Install on Google TV</a>
+        <a class="nav-cta" href="https://github.com/idan-fun/EurekaTV" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Native Google TV &amp; Android TV Overlay</p>
+          <h1>Your TV knows what’s playing. Now it drops the coolest trivia.</h1>
+          <p class="hero-lead">
+            <strong>EurekaTV</strong> runs silently behind YouTube, Netflix, Plex, and Kodi. Using MediaSession metadata, Accessibility context, and on-demand scene recognition with the Gemini API, it floats a 10-foot-readable insight card in the corner—without ever stealing D-pad focus.
+          </p>
+          <div class="hero-actions">
+            <a href="#demo" class="btn btn-primary" id="hero-try-demo">Try Interactive TV Demo</a>
+            <a href="https://github.com/idan-fun/EurekaTV" class="btn btn-secondary" id="hero-github-link" target="_blank" rel="noopener noreferrer">Explore Source on GitHub</a>
+          </div>
+          <dl class="hero-facts" aria-label="Key technical highlights">
+            <div>
+              <dt>Zero Focus Steal</dt>
+              <dd>Non-focusable corner overlay</dd>
+            </div>
+            <div>
+              <dt>DRM-Aware</dt>
+              <dd>Auto-fallback on FLAG_SECURE</dd>
+            </div>
+            <div>
+              <dt>Direct Gemini v1</dt>
+              <dd>Private on-device API calls</dd>
+            </div>
+          </dl>
+        </div>
+
+        <figure class="hero-mascot">
+          <div class="mascot-stage">
+            <picture>
+              <source srcset="assets/eurekatv-logo.webp" type="image/webp">
+              <img
+                src="assets/eurekatv-logo.png"
+                alt="EurekaTV mascot: a cheerful cartoon television character turning two glowing golden thinking light bulbs on top of its head"
+                width="420"
+                height="420"
+                fetchpriority="high"
+                class="mascot-image"
+              >
+            </picture>
+          </div>
+          <figcaption class="mascot-caption">Meet Sparky—always twisting in a fresh bulb when a new scene starts.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section demo-section" id="demo" aria-labelledby="demo-heading">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Interactive Preview</p>
+          <h2 id="demo-heading">See the corner overlay in action</h2>
+          <p class="section-subtitle">
+            Switch what’s playing on the simulated Google TV screen, move the card to any overscan-safe corner, or tap <strong>Double-Press Info (i)</strong> to ask for a fresh, non-repeating insight.
+          </p>
+        </div>
+
+        <div class="tv-workspace">
+          <div class="tv-bezel" role="region" aria-label="Simulated Google TV display">
+            <div class="tv-screen" id="tv-screen" data-scene="interstellar">
+              <div class="tv-backdrop" id="tv-backdrop"></div>
+              <div class="tv-vignette" aria-hidden="true"></div>
+
+              <div class="tv-player-hud">
+                <div class="tv-now-playing">
+                  <span class="tv-app-tag" id="tv-app-tag">Plex · Vision + Metadata</span>
+                  <strong class="tv-show-title" id="tv-show-title">Interstellar (2014)</strong>
+                  <span class="tv-show-meta" id="tv-show-meta">01:14:22 · Gargantua Approach</span>
+                </div>
+                <div class="tv-scrubber" aria-hidden="true">
+                  <div class="tv-scrubber-fill" id="tv-scrubber-fill"></div>
+                </div>
+              </div>
+
+              <!-- Live EurekaTV Overlay Card -->
+              <aside
+                class="eureka-overlay"
+                id="eureka-overlay"
+                data-corner="top-right"
+                data-state="visible"
+                aria-live="polite"
+                aria-label="EurekaTV live insight overlay"
+              >
+                <div class="overlay-top">
+                  <span class="overlay-category" id="overlay-category">SCIENCE FACT</span>
+                  <span class="overlay-source" id="overlay-source">VISION + META</span>
+                </div>
+                <p class="overlay-title" id="overlay-title">Interstellar (2014) · Plex</p>
+                <h3 class="overlay-headline" id="overlay-headline">Real Astrophysics Rendered Gargantua</h3>
+                <p class="overlay-body" id="overlay-body">
+                  Physicist Kip Thorne supplied Einstein field equations to the VFX team; rendering the black hole revealed light-bending visuals that yielded two published scientific papers.
+                </p>
+                <p class="overlay-footer">EurekaTV · Double-press Info (i) for another insight</p>
+                <div class="overlay-timer-track" aria-hidden="true">
+                  <div class="overlay-timer-fill" id="overlay-timer-fill"></div>
+                </div>
+              </aside>
+            </div>
+            <div class="tv-chin" aria-hidden="true">
+              <span class="tv-led"></span>
+            </div>
+          </div>
+
+          <div class="tv-controls" aria-label="Simulator controls">
+            <div class="control-group">
+              <span class="control-label">Switch Playing Video</span>
+              <div class="button-strip" id="scene-selector" role="group" aria-label="Select simulated video">
+                <button type="button" class="chip is-active" data-scene-btn="interstellar">Interstellar</button>
+                <button type="button" class="chip" data-scene-btn="dune">Dune: Part Two</button>
+                <button type="button" class="chip" data-scene-btn="spirited">Spirited Away</button>
+                <button type="button" class="chip" data-scene-btn="planet">Planet Earth III</button>
+                <button type="button" class="chip" data-scene-btn="kurzgesagt">Kurzgesagt</button>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <div class="control-group">
+                <span class="control-label">Remote Control Shortcut</span>
+                <div class="button-strip">
+                  <button type="button" class="btn btn-primary btn-sm" id="remote-trigger-btn">
+                    Double-Press Info (i) — New Insight
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="auto-cycle-btn">
+                    Play Auto-Demo
+                  </button>
+                </div>
+              </div>
+
+              <div class="control-group">
+                <span class="control-label">Overlay Corner</span>
+                <div class="button-strip" id="corner-selector" role="group" aria-label="Choose overlay corner">
+                  <button type="button" class="chip is-active" data-corner-btn="top-right">Top Right</button>
+                  <button type="button" class="chip" data-corner-btn="top-left">Top Left</button>
+                  <button type="button" class="chip" data-corner-btn="bottom-right">Bottom Right</button>
+                  <button type="button" class="chip" data-corner-btn="bottom-left">Bottom Left</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how-it-works" aria-labelledby="architecture-heading">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Architecture</p>
+          <h2 id="architecture-heading">Built around real Google TV constraints</h2>
+          <p class="section-subtitle">
+            Streaming apps behave differently under the hood—especially with hardware DRM. EurekaTV layers three native Android signals so identification stays reliable everywhere.
+          </p>
+        </div>
+
+        <ol class="steps-list">
+          <li class="step-card">
+            <span class="step-num">01</span>
+            <h3>Read MediaSession &amp; Screen Context</h3>
+            <p>
+              <code>MediaSessionTracker</code> listens to active playback sessions for title, episode, channel, timestamp, and poster artwork—working across Netflix, Disney+, Prime Video, YouTube, Plex, and Spotify. When a player omits metadata, <code>TvAccessibilityService</code> reads visible titles and listens for your double-press remote shortcut.
+            </p>
+          </li>
+          <li class="step-card">
+            <span class="step-num">02</span>
+            <h3>Snap a Frame &amp; Detect DRM Automatically</h3>
+            <p>
+              On demand, <code>ScreenFrameCapturer</code> acquires a single downscaled JPEG via <code>MediaProjection</code> and tears down the virtual display immediately. <code>FrameAnalyzer</code> checks pixel luma to catch <code>FLAG_SECURE</code> black frames on DRM apps and gracefully switches to metadata + artwork.
+            </p>
+          </li>
+          <li class="step-card">
+            <span class="step-num">03</span>
+            <h3>Structured Gemini Trivia, Zero Focus Steal</h3>
+            <p>
+              <code>GeminiInsightClient</code> calls the Gemini Interactions API v1 (<code>gemini-helium</code> or <code>gemini-3.5-flash-lite</code>) with <code>store: false</code>, strict JSON schema output, spoiler-free protection, and previously shown fact deduplication. <code>OverlayCardManager</code> floats the result with <code>FLAG_NOT_FOCUSABLE</code> inside TV overscan margins.
+            </p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section install-section" id="install" aria-labelledby="install-heading">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Sideload in 60 Seconds</p>
+          <h2 id="install-heading">Install &amp; configure on Google TV via ADB</h2>
+          <p class="section-subtitle">
+            Clone the repo, build the debug APK with Gradle, and configure permissions and your Gemini API key from your computer—no tedious TV remote typing required.
+          </p>
+        </div>
+
+        <div class="install-grid">
+          <article class="code-card">
+            <div class="code-card-header">
+              <h3>1. Clone &amp; Build APK</h3>
+              <span class="copy">
+                <button type="button" class="copy-button" command="--copy" commandfor="cmd-build" aria-label="Copy clone and build commands">
+                  <span class="copy-label">Copy</span>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre tabindex="0"><code id="cmd-build">git clone https://github.com/idan-fun/EurekaTV.git
+cd EurekaTV
+gradle testDebugUnitTest assembleDebug</code></pre>
+          </article>
+
+          <article class="code-card">
+            <div class="code-card-header">
+              <h3>2. Sideload &amp; Grant TV Permissions</h3>
+              <span class="copy">
+                <button type="button" class="copy-button" command="--copy" commandfor="cmd-adb" aria-label="Copy ADB install and permission commands">
+                  <span class="copy-label">Copy</span>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre tabindex="0"><code id="cmd-adb">adb connect &lt;TV_IP_ADDRESS&gt;:5555
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell appops set com.eurekatv.app SYSTEM_ALERT_WINDOW allow
+adb shell cmd notification allow_listener com.eurekatv.app/com.eurekatv.app.detection.TvMediaNotificationListener</code></pre>
+          </article>
+
+          <article class="code-card">
+            <div class="code-card-header">
+              <h3>3. Set Your Gemini API Key Over ADB</h3>
+              <span class="copy">
+                <button type="button" class="copy-button" command="--copy" commandfor="cmd-key" aria-label="Copy ADB API key command">
+                  <span class="copy-label">Copy</span>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre tabindex="0"><code id="cmd-key">adb shell am start -n com.eurekatv.app/.ui.MainActivity \
+  --es gemini_api_key "YOUR_GEMINI_API_KEY"</code></pre>
+          </article>
+        </div>
+
+        <div class="banner-showcase">
+          <picture>
+            <source srcset="assets/eurekatv-banner.webp" type="image/webp">
+            <img
+              src="assets/eurekatv-banner.png"
+              alt="EurekaTV Google TV home screen banner featuring Sparky the TV mascot turning glowing thinking light bulbs"
+              width="1280"
+              height="720"
+              loading="lazy"
+              class="banner-image"
+            >
+          </picture>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="assets/eurekatv-logo.webp" type="image/webp">
+          <img src="assets/eurekatv-logo.png" alt="" width="32" height="32" loading="lazy" class="brand-mark">
+        </picture>
+        <span>EurekaTV · Native Kotlin + Jetpack Compose for Google TV</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/idan-fun/EurekaTV" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        <a href="https://github.com/idan-fun/EurekaTV/actions" target="_blank" rel="noopener noreferrer">CI APK Builds</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EurekaTV</string>
+    <string name="notification_listener_label">EurekaTV Media Reader</string>
+    <string name="accessibility_service_label">EurekaTV Remote &amp; Screen Context</string>
+    <string name="accessibility_service_description">Reads the active video title when streaming apps omit MediaSession metadata and listens for your configured remote control shortcut to show an insight on demand. EurekaTV never collects passwords or personal input.</string>
+</resources>
