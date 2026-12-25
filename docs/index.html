@@ -30,8 +30,8 @@
       <nav class="site-nav" aria-label="Primary navigation">
         <a href="#demo">Live Demo</a>
         <a href="#how-it-works">How It Works</a>
-        <a href="#install">Install on Google TV</a>
-        <a class="nav-cta" href="https://github.com/idan-fun/EurekaTV" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="#install">Install on TV</a>
+        <a class="nav-cta" href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk">Download APK</a>
       </nav>
     </div>
   </header>
@@ -46,8 +46,9 @@
             <strong>EurekaTV</strong> runs silently behind YouTube, Netflix, Plex, and Kodi. Using MediaSession metadata, Accessibility context, and on-demand scene recognition with the Gemini API, it floats a 10-foot-readable insight card in the corner—without ever stealing D-pad focus.
           </p>
           <div class="hero-actions">
-            <a href="#demo" class="btn btn-primary" id="hero-try-demo">Try Interactive TV Demo</a>
-            <a href="https://github.com/idan-fun/EurekaTV" class="btn btn-secondary" id="hero-github-link" target="_blank" rel="noopener noreferrer">Explore Source on GitHub</a>
+            <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk" class="btn btn-primary" id="hero-download-apk">Download APK (v1.0.0)</a>
+            <a href="#demo" class="btn btn-secondary" id="hero-try-demo">Try Interactive TV Demo</a>
+            <a href="https://github.com/idan-fun/EurekaTV" class="btn btn-secondary" id="hero-github-link" target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
           <dl class="hero-facts" aria-label="Key technical highlights">
             <div>
@@ -219,58 +220,83 @@
     <section class="section install-section" id="install" aria-labelledby="install-heading">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow">Sideload in 60 Seconds</p>
-          <h2 id="install-heading">Install &amp; configure on Google TV via ADB</h2>
+          <p class="eyebrow">Direct Download · No ADB Needed</p>
+          <h2 id="install-heading">Install EurekaTV straight onto Google TV</h2>
           <p class="section-subtitle">
-            Clone the repo, build the debug APK with Gradle, and configure permissions and your Gemini API key from your computer—no tedious TV remote typing required.
+            Download the ready-to-install APK directly from GitHub Releases—no computer, terminal, or ADB required.
           </p>
         </div>
+
+        <div class="download-callout">
+          <div class="download-callout-copy">
+            <h3>EurekaTV v1.0.0 for Google TV / Android TV</h3>
+            <p>Android 8.0+ (API 26+) · Includes built-in Demo Mode &amp; direct Gemini API setup.</p>
+          </div>
+          <div class="download-callout-actions">
+            <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk" class="btn btn-primary" id="install-download-apk">Download APK</a>
+            <a href="https://github.com/idan-fun/EurekaTV/releases" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">All Releases</a>
+          </div>
+        </div>
+
+        <ol class="steps-list install-steps">
+          <li class="step-card">
+            <span class="step-num">STEP 01</span>
+            <h3>Get the APK onto your TV</h3>
+            <p>
+              On Google TV, open the free <strong>Downloader</strong> app (from Google Play) and enter the direct APK URL below—or download the APK on your phone and beam it over with <strong>Send Files to TV</strong>.
+            </p>
+          </li>
+          <li class="step-card">
+            <span class="step-num">STEP 02</span>
+            <h3>Allow &amp; Install</h3>
+            <p>
+              When Google TV prompts you, toggle <strong>Install unknown apps</strong> for Downloader (or your file manager), then select <strong>Install</strong> to add EurekaTV to your TV launcher.
+            </p>
+          </li>
+          <li class="step-card">
+            <span class="step-num">STEP 03</span>
+            <h3>Enable Permissions &amp; Watch</h3>
+            <p>
+              Open <strong>EurekaTV</strong>, follow the in-app permission buttons with your remote, test <strong>Demo Mode</strong> right away, and paste your Gemini API key easily using the <strong>Google TV phone app</strong> keyboard.
+            </p>
+          </li>
+        </ol>
 
         <div class="install-grid">
           <article class="code-card">
             <div class="code-card-header">
-              <h3>1. Clone &amp; Build APK</h3>
+              <h3>Direct APK URL (for Google TV Downloader app)</h3>
               <span class="copy">
-                <button type="button" class="copy-button" command="--copy" commandfor="cmd-build" aria-label="Copy clone and build commands">
+                <button type="button" class="copy-button" command="--copy" commandfor="cmd-apk-url" aria-label="Copy direct APK download URL">
                   <span class="copy-label">Copy</span>
                 </button>
                 <span class="tip" role="status"></span>
               </span>
             </div>
-            <pre tabindex="0"><code id="cmd-build">git clone https://github.com/idan-fun/EurekaTV.git
-cd EurekaTV
-gradle testDebugUnitTest assembleDebug</code></pre>
+            <pre tabindex="0"><code id="cmd-apk-url">https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk</code></pre>
           </article>
 
-          <article class="code-card">
-            <div class="code-card-header">
-              <h3>2. Sideload &amp; Grant TV Permissions</h3>
-              <span class="copy">
-                <button type="button" class="copy-button" command="--copy" commandfor="cmd-adb" aria-label="Copy ADB install and permission commands">
-                  <span class="copy-label">Copy</span>
-                </button>
-                <span class="tip" role="status"></span>
-              </span>
-            </div>
-            <pre tabindex="0"><code id="cmd-adb">adb connect &lt;TV_IP_ADDRESS&gt;:5555
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+          <details class="developer-details">
+            <summary>Optional: Power-User ADB Install &amp; Build From Source</summary>
+            <div class="developer-details-body">
+              <article class="code-card">
+                <div class="code-card-header">
+                  <h3>Install &amp; Pre-Grant Permissions via ADB</h3>
+                  <span class="copy">
+                    <button type="button" class="copy-button" command="--copy" commandfor="cmd-adb" aria-label="Copy optional ADB commands">
+                      <span class="copy-label">Copy</span>
+                    </button>
+                    <span class="tip" role="status"></span>
+                  </span>
+                </div>
+                <pre tabindex="0"><code id="cmd-adb">adb connect &lt;TV_IP_ADDRESS&gt;:5555
+adb install -r EurekaTV-v1.0.0-debug.apk
 adb shell appops set com.eurekatv.app SYSTEM_ALERT_WINDOW allow
-adb shell cmd notification allow_listener com.eurekatv.app/com.eurekatv.app.detection.TvMediaNotificationListener</code></pre>
-          </article>
-
-          <article class="code-card">
-            <div class="code-card-header">
-              <h3>3. Set Your Gemini API Key Over ADB</h3>
-              <span class="copy">
-                <button type="button" class="copy-button" command="--copy" commandfor="cmd-key" aria-label="Copy ADB API key command">
-                  <span class="copy-label">Copy</span>
-                </button>
-                <span class="tip" role="status"></span>
-              </span>
+adb shell cmd notification allow_listener com.eurekatv.app/com.eurekatv.app.detection.TvMediaNotificationListener
+adb shell am start -n com.eurekatv.app/.ui.MainActivity --es gemini_api_key "YOUR_GEMINI_API_KEY"</code></pre>
+              </article>
             </div>
-            <pre tabindex="0"><code id="cmd-key">adb shell am start -n com.eurekatv.app/.ui.MainActivity \
-  --es gemini_api_key "YOUR_GEMINI_API_KEY"</code></pre>
-          </article>
+          </details>
         </div>
 
         <div class="banner-showcase">

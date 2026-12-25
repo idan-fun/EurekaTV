@@ -9,10 +9,21 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk"><strong>Download APK (v1.0.0)</strong></a>
+  &nbsp;·&nbsp;
   <a href="https://idan-fun.github.io/EurekaTV/"><strong>Live Website &amp; Interactive TV Preview →</strong></a>
 </p>
 
 ---
+
+## Install Directly on Google TV (No ADB Required)
+
+1. Download **`EurekaTV-v1.0.0-debug.apk`** directly from [GitHub Releases](https://github.com/idan-fun/EurekaTV/releases/latest):
+   - **Directly on Google TV:** Open the free **Downloader** app (by AFTVnews) on Google TV and paste:
+     `https://github.com/idan-fun/EurekaTV/releases/latest/download/EurekaTV-v1.0.0-debug.apk`
+   - **From your phone:** Download the APK and send it to your TV using **Send Files to TV**.
+2. When prompted, allow **Install unknown apps** and install **EurekaTV**.
+3. Open **EurekaTV**, enable the permissions listed in the Control Center with your TV remote, and try **Demo Mode** right away—or paste your Gemini API key using the **Google TV phone app** remote keyboard.
 
 ## What EurekaTV Does
 
@@ -32,7 +43,7 @@ EurekaTV runs quietly in the background on **Google TV / Android TV**, figures o
 - **Spoiler-Free Guardrail**: Toggleable prompt protection keeps endings, character deaths, and plot twists out of your trivia cards.
 - **Offline Demo Mode**: Test the floating overlay card on your TV immediately before entering a Gemini API key.
 
-## Build From Source
+## Optional: Build From Source & ADB Setup
 
 Requires JDK 17+, Android SDK (`compileSdk 35`), and Gradle 8.8+:
 
@@ -40,32 +51,15 @@ Requires JDK 17+, Android SDK (`compileSdk 35`), and Gradle 8.8+:
 gradle testDebugUnitTest assembleDebug
 ```
 
-Compiled debug APK output:
-`app/build/outputs/apk/debug/app-debug.apk`
+Optional ADB commands to sideload and pre-grant permissions from a computer:
 
-## Install & Configure on Google TV (ADB)
-
-1. Enable **Developer options** and **USB / Network Debugging** on your Google TV device, then install:
-   ```bash
-   adb connect <TV_IP_ADDRESS>:5555
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   ```
-
-2. *(Optional one-liners)* Grant Overlay and MediaSession permissions directly over ADB:
-   ```bash
-   # Allow floating overlay cards over streaming apps
-   adb shell appops set com.eurekatv.app SYSTEM_ALERT_WINDOW allow
-
-   # Allow reading MediaSession metadata (title/episode/channel/artwork)
-   adb shell cmd notification allow_listener com.eurekatv.app/com.eurekatv.app.detection.TvMediaNotificationListener
-   ```
-
-3. *(Optional one-liner)* Configure your Gemini API key without typing on a TV remote:
-   ```bash
-   adb shell am start -n com.eurekatv.app/.ui.MainActivity --es gemini_api_key "YOUR_GEMINI_API_KEY"
-   ```
-
-4. Launch **EurekaTV** on Google TV, enable **Accessibility** (for the double-press remote shortcut) and **Arm Vision** (for on-demand MediaProjection scene capture) if desired, press **Start Overlay**, and switch to any streaming app!
+```bash
+adb connect <TV_IP_ADDRESS>:5555
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell appops set com.eurekatv.app SYSTEM_ALERT_WINDOW allow
+adb shell cmd notification allow_listener com.eurekatv.app/com.eurekatv.app.detection.TvMediaNotificationListener
+adb shell am start -n com.eurekatv.app/.ui.MainActivity --es gemini_api_key "YOUR_GEMINI_API_KEY"
+```
 
 ## License
 
